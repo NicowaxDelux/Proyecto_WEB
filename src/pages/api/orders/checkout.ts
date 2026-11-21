@@ -34,6 +34,29 @@ export default async function handler(
         // Si algo falla, no se guarda una orden incompleta.
         const result = await prisma.$transaction(async (tx) => {
 
+
+            // ==========================================
+            // BLOQUEO DEL USUARIO DURANTE EL CHECKOUT
+            // ==========================================
+
+            // Bloqueamos la fila del usuario para impedir
+            // que dos checkouts del mismo cliente procesen
+            // simultáneamente su carrito y descuento.
+
+            const lockedUsers = await tx.$queryRaw<
+                Array<{ id: number }>
+            >`
+                SELECT id
+                FROM \`User\`
+                WHERE id = ${userId}
+                FOR UPDATE
+            `;
+
+            if (lockedUsers.length === 0) {
+                throw new Error("USER_NOT_FOUND");
+            }
+
+
             // 1. Consultar el carrito con productos y variantes.
             const cartItems = await tx.cartItem.findMany({
                 where: { userId },
@@ -133,6 +156,10 @@ export default async function handler(
                     discountAmount,
                     promoCode,
                     totalAmount,
+                    // Registrar si esta orden consumió el beneficio.
+                    welcomeDiscountConsumed: promoCode === "STYLE11",
+                    // El beneficio todavía no ha sido restaurado.
+                    welcomeDiscountRestored: false,
 
                     orderItems: {
                         create: cartItems.map((item) => ({
@@ -189,7 +216,11 @@ export default async function handler(
                 ...newOrder,
                 payment,
             };
-        });
+
+            }, {
+                maxWait: 5000,
+                timeout: 15000,
+            });
 
         // Orden y pago creados correctamente.
         return res.status(201).json({
