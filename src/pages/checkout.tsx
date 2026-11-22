@@ -528,8 +528,6 @@ export default function Checkout() {
                                 <span className="text-xl">💬</span>
 
                                 {creatingOrder
-                                    ? "Cargando contacto ..."
-                                    : creatingOrder
                                     ? "Preparando tu pedido..."
                                     : "Enviar pedido por WhatsApp"}
                             </button>
