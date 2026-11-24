@@ -97,6 +97,15 @@ model Order {
   status         String   @default("PENDING")
   createdAt      DateTime @default(now())
 
+  // Fecha de vencimiento de la reserva.
+  expiresAt DateTime?
+
+  // Indica si existe un pago pendiente de revisión.
+  paymentUnderReview Boolean @default(false)
+
+  // Fecha en la que venció y se canceló la reserva.
+  expiredAt DateTime?
+
   // Datos de entrega. Opcionales para conservar
   // las órdenes creadas antes de esta actualización.
   recipientName  String?
@@ -118,6 +127,7 @@ model Order {
 
   @@index([userId])
   @@index([status])
+  @@index([status, paymentUnderReview, expiresAt])
 }
 
 model OrderItem {
