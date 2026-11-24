@@ -86,6 +86,7 @@ model CartItem {
 model Order {
   id             Int      @id @default(autoincrement())
   userId         Int
+  checkoutKey String? @unique @db.VarChar(64)
 
   // Valores monetarios en pesos colombianos.
   subtotal       Int      @default(0)
