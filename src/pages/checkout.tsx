@@ -24,6 +24,8 @@ type CheckoutItem = {
 
 type CreatedOrder = {
     id: number;
+    status: string;
+    payment: { status: string }[];
     subtotal: number;
     discountAmount: number;
     promoCode: string | null;
@@ -52,7 +54,16 @@ export default function Checkout() {
     const checkoutInProgress = useRef(false);
     const [createdOrder, setCreatedOrder] = useState<CreatedOrder | null>(null);
 
-    const [createdWhatsappUrl, setCreatedWhatsappUrl] = useState("");
+    const [recovering, setRecovering] = useState(true);
+    const [recoveryError, setRecoveryError] = useState(false);
+    const [pendingAttempt, setPendingAttempt] = useState(false);
+
+    // El identificador solo separa el almacenamiento local; el JWT se valida en el servidor.
+    const storageKey = (token: string) => {
+        const payload = token.split(".")[1].replace(/-/g, "+").replace(/_/g, "/");
+        const userId = JSON.parse(atob(payload)).userId;
+        return `martha_checkout_v2_${userId}`;
+    };
 
     // Formato de precios colombianos.
     const formatCOP = (amount: number) =>
@@ -166,35 +177,39 @@ export default function Checkout() {
 
     }, []);
 
-    useEffect(() => {
-        const saved = sessionStorage.getItem(
-            "martha_created_order"
-        );
-
-        if (!saved) return;
-
+    // Consultar un intento sin crear pedidos, incluso si el carrito está vacío.
+    const recoverOrder = async () => {
+        setRecovering(true);
+        setRecoveryError(false);
+        setCreatedOrder(null);
         try {
-            const parsed = JSON.parse(saved);
-
-            const currentKey = sessionStorage.getItem(
-                "martha_checkout_key"
-            );
-
-            if (
-                parsed.checkoutKey === currentKey &&
-                parsed.order?.id &&
-                typeof parsed.whatsappUrl === "string"
-            ) {
-                setCreatedOrder(parsed.order);
-                setCreatedWhatsappUrl(parsed.whatsappUrl);
+            const token = localStorage.getItem("token");
+            if (!token) return;
+            const key = sessionStorage.getItem(storageKey(token));
+            if (!key) return;
+            const res = await fetch(`/api/orders/checkout?checkoutKey=${encodeURIComponent(key)}`, {
+                headers: { Authorization: `Bearer ${token}` },
+                cache: "no-store",
+            });
+            if (localStorage.getItem("token") !== token) return;
+            if (res.status === 404) {
+                // No descartamos la clave: la solicitud original podría seguir en curso.
+                setPendingAttempt(true);
+                return;
             }
+            if (!res.ok) throw new Error("RECOVERY_FAILED");
+            const order: CreatedOrder = await res.json();
+            setCreatedOrder(order);
+            setPendingAttempt(false);
         } catch (error) {
-            console.error(
-                "Error recuperando pedido:",
-                error
-            );
+            console.error(error);
+            setRecoveryError(true);
+        } finally {
+            setRecovering(false);
         }
-    }, []);
+    };
+
+    useEffect(() => { void recoverOrder(); }, []);
 
     // Calcular el valor total de los productos.
     const subtotal = cartItems.reduce(
@@ -213,36 +228,39 @@ export default function Checkout() {
     );
 
     // Normalizar el número para utilizarlo en wa.me
-    const whatsappNumber = storeWhatsapp.replace(/\D/g, "");
+    const digits = storeWhatsapp.replace(/\D/g, "");
+    const whatsappNumber = digits.length === 10 ? `57${digits}` : digits;
 
     // Comprobar que existe un número configurado
     const whatsappReady =
-        !loadingWhatsapp && whatsappNumber.length >= 10;
+        !loadingWhatsapp && /^57[0-9]{10}$/.test(whatsappNumber);
 
     const canCreateOrder =
         cartItems.length > 0 &&
         invalidItems.length === 0 &&
-        !creatingOrder &&
+        !creatingOrder && !recovering && !recoveryError && !createdOrder &&
         whatsappReady;
 
-    const getCheckoutKey = () => {
-        const storageKey = "martha_checkout_key";
-
-        let key = sessionStorage.getItem(storageKey);
-
+    const getCheckoutKey = (token: string) => {
+        const name = storageKey(token);
+        let key = sessionStorage.getItem(name);
         if (!key) {
-            key = crypto.randomUUID();
-            sessionStorage.setItem(storageKey, key);
+            // getRandomValues también funciona en HTTP local.
+            const bytes = crypto.getRandomValues(new Uint8Array(16));
+            bytes[6] = (bytes[6] & 15) | 64;
+            bytes[8] = (bytes[8] & 63) | 128;
+            const hex = Array.from(bytes, b => b.toString(16).padStart(2, "0")).join("");
+            key = `${hex.slice(0,8)}-${hex.slice(8,12)}-${hex.slice(12,16)}-${hex.slice(16,20)}-${hex.slice(20)}`;
+            sessionStorage.setItem(name, key);
         }
-
         return key;
     };
 
     // Crear la orden únicamente cuando el cliente lo solicite.
     const sendOrderToWhatsApp = async () => {
-        if (checkoutInProgress.current) return;
+        if (checkoutInProgress.current || recovering || recoveryError || createdOrder) return;
         
-        checkoutInProgress.current = true;
+
 
         if (!whatsappReady) {
             toast.error("WhatsApp no está configurado. Intenta nuevamente más tarde.");
@@ -261,6 +279,7 @@ export default function Checkout() {
             return;
         }
 
+        checkoutInProgress.current = true;
         setCreatingOrder(true);
 
         try {
@@ -271,7 +290,7 @@ export default function Checkout() {
                 return;
             }
 
-            const checkoutKey = getCheckoutKey();
+            const checkoutKey = getCheckoutKey(token);
             // Aquí se crea la orden en la base de datos.
             const res = await fetch("/api/orders/checkout", {
                 method: "POST",
@@ -293,10 +312,44 @@ export default function Checkout() {
 
                 // Actualizar el carrito por si cambió el stock.
                 await loadCart();
+                await recoverOrder();
                 return;
             }
 
-            // Construir el detalle real devuelto por el backend.
+            if (localStorage.getItem("token") !== token) return;
+            setCreatedOrder(data);
+            setPendingAttempt(false);
+            await loadCart();
+
+            // Sincronizar el carrito sin impedir que
+            // el cliente continúe si ocurre un error.
+            try {
+                await refreshCart();
+            } catch (refreshError) {
+                console.error(
+                    "No se pudo actualizar el carrito:",
+                    refreshError
+                );
+            }
+
+            // El pedido ya está creado.
+            // Ahora mostramos al cliente cómo continuar.
+            toast.success(
+                `Pedido #${data.id} creado correctamente`
+            );
+
+        } catch (error) {
+            console.error("Error enviando pedido:", error);
+            toast.error("No pudimos confirmar la respuesta. Recupera tu intento antes de comprar nuevamente.");
+            await recoverOrder();
+        } finally {
+            checkoutInProgress.current = false;
+            setCreatingOrder(false);
+        }
+    };
+
+    const buildWhatsappUrl = (data: CreatedOrder) => {
+        // Construir el detalle real devuelto por el backend.
             const productLines = data.orderItems.flatMap((item, index) => [
                 `${index + 1}. ${item.product.name}`,
                 `   Talla: ${item.size || "No especificada"}`,
@@ -331,43 +384,41 @@ export default function Checkout() {
             // WhatsApp oficial obtenido desde Configuración
             const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(messageText)}`;
 
-            // Guardar la información del pedido creado.
-            setCreatedOrder(data);
-            setCreatedWhatsappUrl(whatsappUrl);
+        return whatsappUrl;
+    };
 
-            // Conservar la información para recuperarla
-            // si el cliente recarga la página.
-            sessionStorage.setItem(
-                "martha_created_order",
-                JSON.stringify({
-                    checkoutKey,
-                    order: data,
-                    whatsappUrl,
-                })
-            );
+    const canContinue = createdOrder?.status === "PENDING" &&
+        createdOrder.payment.some(p => p.status === "PENDING") &&
+        !createdOrder.payment.some(p => p.status === "PAID");
 
-            // Sincronizar el carrito sin impedir que
-            // el cliente continúe si ocurre un error.
-            try {
-                await refreshCart();
-            } catch (refreshError) {
-                console.error(
-                    "No se pudo actualizar el carrito:",
-                    refreshError
-                );
+    const startNewPurchase = async () => {
+        const token = localStorage.getItem("token");
+        if (!token || !createdOrder) return;
+        sessionStorage.removeItem(storageKey(token));
+        setCreatedOrder(null);
+        setPendingAttempt(false);
+        await loadCart();
+    };
+
+    const openWhatsapp = async () => {
+        const token = localStorage.getItem("token");
+        if (!token || !createdOrder || !whatsappReady) return;
+        try {
+            const key = sessionStorage.getItem(storageKey(token));
+            if (!key) return;
+            const res = await fetch(`/api/orders/checkout?checkoutKey=${encodeURIComponent(key)}`, {
+                headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
+            });
+            if (!res.ok || localStorage.getItem("token") !== token) throw new Error("RECOVERY_FAILED");
+            const order: CreatedOrder = await res.json();
+            setCreatedOrder(order);
+            if (order.status !== "PENDING" || !order.payment.some(p => p.status === "PENDING") || order.payment.some(p => p.status === "PAID")) {
+                toast.error("Este pedido ya no está disponible para pagar.");
+                return;
             }
-
-            // El pedido ya está creado.
-            // Ahora mostramos al cliente cómo continuar.
-            toast.success(
-                `Pedido #${data.id} creado correctamente`
-            );
-
-        } catch (error) {
-            console.error("Error enviando pedido:", error);
-            toast.error("Ocurrió un error al preparar tu pedido.");
-        } finally {
-            setCreatingOrder(false);
+            window.location.href = buildWhatsappUrl(order);
+        } catch {
+            toast.error("No pudimos verificar el pedido. Intenta nuevamente.");
         }
     };
 
@@ -378,7 +429,15 @@ export default function Checkout() {
             <main className="mx-auto w-full max-w-4xl px-4 py-10 md:px-6 md:py-12">
                 <BackButton />
 
-                {createdOrder && (
+                {recovering && <p className="mt-4">Verificando compra anterior...</p>}
+                {(recoveryError || pendingAttempt) && (
+                    <div className="mt-4 rounded-xl bg-yellow-50 p-4">
+                        <p>No se ha confirmado el resultado del intento anterior. Puedes consultar nuevamente o reintentar con la misma clave si hay productos en el carrito.</p>
+                        <button onClick={recoverOrder} className="mt-2 underline">Consultar pedido</button>
+                        <a href="/my-orders" className="ml-4 underline">Mis pedidos</a>
+                    </div>
+                )}
+                {createdOrder && !recovering && (
                     <div className="mt-6 rounded-3xl border border-green-200 bg-green-50 p-5 shadow-sm md:p-6">
                         <div className="mb-3 text-3xl">✅</div>
 
@@ -388,22 +447,21 @@ export default function Checkout() {
 
                         <p className="mt-2 text-sm leading-6 text-gray-700">
                             Tu pedido #{createdOrder.id} ya está guardado.
-                            Ahora puedes continuar por WhatsApp para
-                            coordinar el pago.
+                            {canContinue ? "Puedes continuar por WhatsApp para coordinar el pago." : "Consulta el estado actualizado en Mis pedidos."}
                         </p>
 
                         <p className="mt-2 text-sm font-semibold text-gray-800">
                             Total: {formatCOP(createdOrder.totalAmount)}
                         </p>
 
-                        <a
-                            href={createdWhatsappUrl}
-                            target="_blank"
-                            rel="noopener noreferrer"
-                            className="mt-5 flex w-full items-center justify-center rounded-full bg-green-600 px-6 py-4 text-center font-bold text-white transition hover:bg-green-700"
-                        >
-                            💬 Abrir WhatsApp
-                        </a>
+                        {canContinue && (
+                            <button onClick={openWhatsapp} disabled={!whatsappReady} className="mt-5 w-full rounded-full bg-green-600 px-6 py-4 font-bold text-white disabled:opacity-50">
+                                💬 Abrir WhatsApp
+                            </button>
+                        )}
+                        <button onClick={startNewPurchase} className="mt-3 w-full rounded-full border border-gray-300 bg-white px-6 py-4 font-semibold">
+                            Iniciar una nueva compra
+                        </button>
 
                         <a
                             href="/my-orders"
@@ -461,7 +519,7 @@ export default function Checkout() {
                     )}
 
                     {/* CARRITO VACÍO */}
-                    {!loading && !error && cartItems.length === 0 && (
+                    {!createdOrder && !loading && !error && cartItems.length === 0 && (
                         <div className="py-12 text-center">
                             <div className="text-5xl">🛍️</div>
 
@@ -476,7 +534,7 @@ export default function Checkout() {
                     )}
 
                     {/* PRODUCTOS DEL PEDIDO */}
-                    {!loading && !error && cartItems.length > 0 && (
+                    {!createdOrder && !loading && !error && cartItems.length > 0 && (
                         <>
                             <div>
                                 <h2 className="text-xl font-bold text-gray-900">
