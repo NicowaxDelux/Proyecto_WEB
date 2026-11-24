@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef,useState } from "react";
 import Navbar from "../components/Navbar";
 import BackButton from "../components/BackButton";
 import toast from "react-hot-toast";
@@ -49,6 +49,10 @@ export default function Checkout() {
     const [loadingWhatsapp, setLoadingWhatsapp] = useState(true);
 
     const { refreshCart } = useCart();
+    const checkoutInProgress = useRef(false);
+    const [createdOrder, setCreatedOrder] = useState<CreatedOrder | null>(null);
+
+    const [createdWhatsappUrl, setCreatedWhatsappUrl] = useState("");
 
     // Formato de precios colombianos.
     const formatCOP = (amount: number) =>
@@ -162,6 +166,35 @@ export default function Checkout() {
 
     }, []);
 
+    useEffect(() => {
+        const saved = sessionStorage.getItem(
+            "martha_created_order"
+        );
+
+        if (!saved) return;
+
+        try {
+            const parsed = JSON.parse(saved);
+
+            const currentKey = sessionStorage.getItem(
+                "martha_checkout_key"
+            );
+
+            if (
+                parsed.checkoutKey === currentKey &&
+                parsed.order?.id &&
+                typeof parsed.whatsappUrl === "string"
+            ) {
+                setCreatedOrder(parsed.order);
+                setCreatedWhatsappUrl(parsed.whatsappUrl);
+            }
+        } catch (error) {
+            console.error(
+                "Error recuperando pedido:",
+                error
+            );
+        }
+    }, []);
 
     // Calcular el valor total de los productos.
     const subtotal = cartItems.reduce(
@@ -192,9 +225,24 @@ export default function Checkout() {
         !creatingOrder &&
         whatsappReady;
 
+    const getCheckoutKey = () => {
+        const storageKey = "martha_checkout_key";
+
+        let key = sessionStorage.getItem(storageKey);
+
+        if (!key) {
+            key = crypto.randomUUID();
+            sessionStorage.setItem(storageKey, key);
+        }
+
+        return key;
+    };
+
     // Crear la orden únicamente cuando el cliente lo solicite.
     const sendOrderToWhatsApp = async () => {
-        if (creatingOrder) return;
+        if (checkoutInProgress.current) return;
+        
+        checkoutInProgress.current = true;
 
         if (!whatsappReady) {
             toast.error("WhatsApp no está configurado. Intenta nuevamente más tarde.");
@@ -223,6 +271,7 @@ export default function Checkout() {
                 return;
             }
 
+            const checkoutKey = getCheckoutKey();
             // Aquí se crea la orden en la base de datos.
             const res = await fetch("/api/orders/checkout", {
                 method: "POST",
@@ -230,6 +279,9 @@ export default function Checkout() {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${token}`,
                 },
+                body: JSON.stringify({
+                    checkoutKey,
+                }),
             });
 
             const data: CreatedOrder = await res.json();
@@ -279,11 +331,37 @@ export default function Checkout() {
             // WhatsApp oficial obtenido desde Configuración
             const whatsappUrl = `https://wa.me/${whatsappNumber}?text=${encodeURIComponent(messageText)}`;
 
-            // Sincronizar el contexto del carrito.
-            await refreshCart();
+            // Guardar la información del pedido creado.
+            setCreatedOrder(data);
+            setCreatedWhatsappUrl(whatsappUrl);
 
-            // Abrir WhatsApp con el pedido preparado.
-            window.location.href = whatsappUrl;
+            // Conservar la información para recuperarla
+            // si el cliente recarga la página.
+            sessionStorage.setItem(
+                "martha_created_order",
+                JSON.stringify({
+                    checkoutKey,
+                    order: data,
+                    whatsappUrl,
+                })
+            );
+
+            // Sincronizar el carrito sin impedir que
+            // el cliente continúe si ocurre un error.
+            try {
+                await refreshCart();
+            } catch (refreshError) {
+                console.error(
+                    "No se pudo actualizar el carrito:",
+                    refreshError
+                );
+            }
+
+            // El pedido ya está creado.
+            // Ahora mostramos al cliente cómo continuar.
+            toast.success(
+                `Pedido #${data.id} creado correctamente`
+            );
 
         } catch (error) {
             console.error("Error enviando pedido:", error);
@@ -299,6 +377,48 @@ export default function Checkout() {
 
             <main className="mx-auto w-full max-w-4xl px-4 py-10 md:px-6 md:py-12">
                 <BackButton />
+
+                {createdOrder && (
+                    <div className="mt-6 rounded-3xl border border-green-200 bg-green-50 p-5 shadow-sm md:p-6">
+                        <div className="mb-3 text-3xl">✅</div>
+
+                        <h2 className="text-xl font-black text-gray-900">
+                            ¡Tu pedido fue registrado!
+                        </h2>
+
+                        <p className="mt-2 text-sm leading-6 text-gray-700">
+                            Tu pedido #{createdOrder.id} ya está guardado.
+                            Ahora puedes continuar por WhatsApp para
+                            coordinar el pago.
+                        </p>
+
+                        <p className="mt-2 text-sm font-semibold text-gray-800">
+                            Total: {formatCOP(createdOrder.totalAmount)}
+                        </p>
+
+                        <a
+                            href={createdWhatsappUrl}
+                            target="_blank"
+                            rel="noopener noreferrer"
+                            className="mt-5 flex w-full items-center justify-center rounded-full bg-green-600 px-6 py-4 text-center font-bold text-white transition hover:bg-green-700"
+                        >
+                            💬 Abrir WhatsApp
+                        </a>
+
+                        <a
+                            href="/my-orders"
+                            className="mt-3 flex w-full items-center justify-center rounded-full border border-gray-300 bg-white px-6 py-4 text-center font-semibold text-gray-800 transition hover:bg-gray-100"
+                        >
+                            Ver mis pedidos
+                        </a>
+
+                        <p className="mt-4 text-xs leading-5 text-gray-600">
+                            Si WhatsApp no se abre, puedes intentarlo
+                            nuevamente desde este botón.
+                            No necesitas crear otro pedido.
+                        </p>
+                    </div>
+                )}
 
                 <p className="mt-6 text-sm font-semibold uppercase tracking-[0.35em] text-gray-400">
                     Checkout
@@ -386,7 +506,7 @@ export default function Checkout() {
                                                     "/placeholder.png"
                                                 }
                                                 alt={item.product.name}
-                                                className="h-36 w-full rounded-xl object-cover sm:h-32 sm:w-28"
+                                                className="h-36 w-full rounded-xl object-contain sm:h-32 sm:w-28"
                                             />
 
                                             {/* INFORMACIÓN DEL PRODUCTO */}
@@ -520,17 +640,20 @@ export default function Checkout() {
                                 </p>
                             )}
 
-                            <button
-                                onClick={sendOrderToWhatsApp}
-                                disabled={!canCreateOrder}
-                                className="flex w-full items-center justify-center gap-3 rounded-full bg-green-600 px-6 py-4 font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
-                            >
-                                <span className="text-xl">💬</span>
+                            {!createdOrder && (
+                                <button
+                                    onClick={sendOrderToWhatsApp}
+                                    disabled={!canCreateOrder}
+                                    className="flex w-full items-center justify-center gap-3 rounded-full bg-green-600 px-6 py-4 font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                                >
+                                    <span className="text-xl">💬</span>
 
-                                {creatingOrder
-                                    ? "Preparando tu pedido..."
-                                    : "Enviar pedido por WhatsApp"}
-                            </button>
+                                    {creatingOrder
+                                        ? "Preparando tu pedido..."
+                                        : "Enviar pedido por WhatsApp"}
+                                </button>
+
+                            )}
 
                             <p className="text-center text-xs leading-5 text-gray-400">
                                 Tu pedido solo se registrará cuando pulses
