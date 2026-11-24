@@ -2,6 +2,7 @@ import type { NextApiRequest, NextApiResponse } from "next";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../../lib/prisma";
 import { verifyToken } from "../../../middleware/auth";
+import { calculateOrderExpiration } from "../../../lib/orderReservation";
 
 // Validamos una clave UUID generada por el navegador.
 const UUID_REGEX =
@@ -35,8 +36,8 @@ export default async function handler(
     res: NextApiResponse
 ) {
     // 1. Método permitido.
-    if (req.method !== "POST") {
-        res.setHeader("Allow", ["POST"]);
+    if (req.method !== "POST" && req.method !== "GET") {
+        res.setHeader("Allow", ["POST", "GET"]);
 
         return res.status(405).json({
             message: "Método no permitido",
@@ -58,7 +59,8 @@ export default async function handler(
     }
 
     // 3. Clave del intento de compra.
-    const checkoutKey = req.body?.checkoutKey;
+    res.setHeader("Cache-Control", "private, no-store");
+    const checkoutKey = req.method === "GET" ? req.query.checkoutKey : req.body?.checkoutKey;
 
     if (
         typeof checkoutKey !== "string" ||
@@ -76,6 +78,11 @@ export default async function handler(
             userId,
             checkoutKey
         );
+
+        if (req.method === "GET") {
+            if (!existingOrder) return res.status(404).json({ message: "Intento no encontrado" });
+            return res.status(200).json(existingOrder);
+        }
 
         if (existingOrder) {
             return res.status(200).json({
@@ -222,11 +229,26 @@ export default async function handler(
                 const totalAmount =
                     subtotal - discountAmount;
 
+                // ==========================================
+                // RESERVA DE INVENTARIO DURANTE 40 MINUTOS
+                // ==========================================
+
+                // Fecha de creación controlada por el servidor.
+                const createdAt = new Date();
+
+                // Calcular la fecha límite de la reserva.
+                const expiresAt = calculateOrderExpiration(createdAt);
+
                 // 11. Crear el pedido.
                 const newOrder = await tx.order.create({
                     data: {
                         userId,
                         checkoutKey,
+                        // Sistema de reserva de inventario.
+                        createdAt,
+                        expiresAt,
+                        paymentUnderReview: false,
+                        expiredAt: null,
 
                         subtotal,
                         discountAmount,
@@ -288,7 +310,7 @@ export default async function handler(
                 return {
                     order: {
                         ...newOrder,
-                        payment,
+                        payment: [payment],
                     },
                     alreadyCreated: false,
                 };
