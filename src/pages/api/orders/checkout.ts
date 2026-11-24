@@ -1,12 +1,40 @@
 import type { NextApiRequest, NextApiResponse } from "next";
+import { Prisma } from "@prisma/client";
 import { prisma } from "../../../lib/prisma";
 import { verifyToken } from "../../../middleware/auth";
+
+// Validamos una clave UUID generada por el navegador.
+const UUID_REGEX =
+    /^[0-9a-f]{8}-[0-9a-f]{4}-[1-8][0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/i;
+
+// Obtener un pedido existente para devolverlo
+// sin volver a descontar inventario.
+async function findExistingOrder(
+    userId: number,
+    checkoutKey: string
+) {
+    return prisma.order.findFirst({
+        where: {
+            userId,
+            checkoutKey,
+        },
+        include: {
+            orderItems: {
+                include: {
+                    product: true,
+                    variant: true,
+                },
+            },
+            payment: true,
+        },
+    });
+}
 
 export default async function handler(
     req: NextApiRequest,
     res: NextApiResponse
 ) {
-    // Este endpoint solamente acepta solicitudes POST.
+    // 1. Método permitido.
     if (req.method !== "POST") {
         res.setHeader("Allow", ["POST"]);
 
@@ -15,224 +43,301 @@ export default async function handler(
         });
     }
 
-    // Verificar que el usuario tenga una sesión válida.
+    // 2. Autenticación.
     const auth = verifyToken(req, res);
 
     if (auth !== true) return;
 
     const user = (req as any).user;
-    const userId = user?.userId;
+    const userId = Number(user?.userId);
 
-    if (!userId) {
+    if (!Number.isInteger(userId) || userId <= 0) {
         return res.status(401).json({
             message: "No se pudo identificar al usuario",
         });
     }
 
+    // 3. Clave del intento de compra.
+    const checkoutKey = req.body?.checkoutKey;
+
+    if (
+        typeof checkoutKey !== "string" ||
+        !UUID_REGEX.test(checkoutKey)
+    ) {
+        return res.status(400).json({
+            message: "Identificador de compra inválido",
+        });
+    }
+
     try {
-        // Toda la operación se realiza en una transacción.
-        // Si algo falla, no se guarda una orden incompleta.
-        const result = await prisma.$transaction(async (tx) => {
+        // 4. Primero buscar si este intento ya creó
+        // un pedido anteriormente.
+        const existingOrder = await findExistingOrder(
+            userId,
+            checkoutKey
+        );
 
-
-            // ==========================================
-            // BLOQUEO DEL USUARIO DURANTE EL CHECKOUT
-            // ==========================================
-
-            // Bloqueamos la fila del usuario para impedir
-            // que dos checkouts del mismo cliente procesen
-            // simultáneamente su carrito y descuento.
-
-            const lockedUsers = await tx.$queryRaw<
-                Array<{ id: number }>
-            >`
-                SELECT id
-                FROM \`User\`
-                WHERE id = ${userId}
-                FOR UPDATE
-            `;
-
-            if (lockedUsers.length === 0) {
-                throw new Error("USER_NOT_FOUND");
-            }
-
-
-            // 1. Consultar el carrito con productos y variantes.
-            const cartItems = await tx.cartItem.findMany({
-                where: { userId },
-                include: {
-                    product: true,
-                    variant: true,
-                },
+        if (existingOrder) {
+            return res.status(200).json({
+                message: "Pedido recuperado correctamente",
+                alreadyCreated: true,
+                ...existingOrder,
             });
+        }
 
-            if (cartItems.length === 0) {
-                throw new Error("CART_EMPTY");
-            }
+        // 5. Crear pedido dentro de una transacción.
+        const result = await prisma.$transaction(
+            async (tx) => {
+                // Bloquear al usuario.
+                // Dos checkouts del mismo cliente
+                // no podrán procesarse simultáneamente.
+                const lockedUsers = await tx.$queryRaw<
+                    Array<{ id: number }>
+                >`
+                    SELECT id
+                    FROM \`User\`
+                    WHERE id = ${userId}
+                    FOR UPDATE
+                `;
 
-            // 2. Buscar al usuario.
-            const currentUser = await tx.user.findUnique({
-                where: { id: userId },
-            });
-
-            if (!currentUser) {
-                throw new Error("USER_NOT_FOUND");
-            }
-
-            // 3. Validar variantes y existencias.
-            for (const item of cartItems) {
-
-                // Todos los productos deben tener talla y color.
-                if (!item.variant) {
-                    throw new Error("VARIANT_REQUIRED");
+                if (lockedUsers.length === 0) {
+                    throw new Error("USER_NOT_FOUND");
                 }
 
-                // La variante debe pertenecer al producto correcto.
-                if (item.variant.productId !== item.productId) {
-                    throw new Error("INVALID_VARIANT");
-                }
-
-                // Validar cantidad.
-                if (
-                    !Number.isInteger(item.quantity) ||
-                    item.quantity <= 0
-                ) {
-                    throw new Error("INVALID_QUANTITY");
-                }
-
-                // Comprobar disponibilidad actual.
-                if (item.variant.stock < item.quantity) {
-                    throw new Error("INSUFFICIENT_STOCK");
-                }
-
-                // 4. Reservar el stock de forma atómica.
-                const stockUpdate = await tx.productVariant.updateMany({
+                // Volver a consultar la clave después
+                // de obtener el bloqueo.
+                const previousOrder = await tx.order.findFirst({
                     where: {
-                        id: item.variant.id,
-                        productId: item.productId,
-                        stock: {
-                            gte: item.quantity,
-                        },
+                        userId,
+                        checkoutKey,
                     },
-                    data: {
-                        stock: {
-                            decrement: item.quantity,
+                    include: {
+                        orderItems: {
+                            include: {
+                                product: true,
+                                variant: true,
+                            },
                         },
+                        payment: true,
                     },
                 });
 
-                if (stockUpdate.count !== 1) {
-                    throw new Error("STOCK_CHANGED");
+                if (previousOrder) {
+                    return {
+                        order: previousOrder,
+                        alreadyCreated: true,
+                    };
                 }
-            }
 
-            // 5. Calcular subtotal.
-            const subtotal = cartItems.reduce(
-                (acc, item) =>
-                    acc + item.product.price * item.quantity,
-                0
-            );
-
-            // 6. Aplicar beneficio de primera compra.
-            let discountAmount = 0;
-            let promoCode: string | null = null;
-
-            if (
-                currentUser.welcomeCode === "STYLE11" &&
-                currentUser.welcomeDiscountUsed === false
-            ) {
-                discountAmount = Math.round(subtotal * 0.11);
-                promoCode = "STYLE11";
-            }
-
-            const totalAmount = subtotal - discountAmount;
-
-            // 7. Crear la orden con los detalles de cada producto.
-            const newOrder = await tx.order.create({
-                data: {
-                    userId,
-
-                    subtotal,
-                    discountAmount,
-                    promoCode,
-                    totalAmount,
-                    // Registrar si esta orden consumió el beneficio.
-                    welcomeDiscountConsumed: promoCode === "STYLE11",
-                    // El beneficio todavía no ha sido restaurado.
-                    welcomeDiscountRestored: false,
-
-                    orderItems: {
-                        create: cartItems.map((item) => ({
-                            productId: item.productId,
-                            variantId: item.variantId!,
-                            quantity: item.quantity,
-                            unitPrice: item.product.price,
-
-                            // Guardamos una copia de talla y color.
-                            size: item.variant!.size,
-                            color: item.variant!.color,
-                        })),
+                // 6. Consultar el carrito.
+                const cartItems = await tx.cartItem.findMany({
+                    where: { userId },
+                    include: {
+                        product: true,
+                        variant: true,
                     },
-                },
-                include: {
-                    orderItems: {
-                        include: {
-                            product: true,
-                            variant: true,
-                        },
-                    },
-                },
-            });
-
-            // 8. Crear automáticamente el registro del pago.
-            // El cliente coordinará el pago con el asesor por WhatsApp.
-            const payment = await tx.payment.create({
-                data: {
-                    orderId: newOrder.id,
-                    provider: "WHATSAPP",
-                    amount: newOrder.totalAmount,
-                    status: "PENDING",
-                    reference: `ORD-${newOrder.id}`,
-                },
-            });
-
-            // 9. Consumir el beneficio si se utilizó.
-            if (promoCode === "STYLE11") {
-                await tx.user.update({
-                    where: { id: userId },
-                    data: {
-                        welcomeDiscountUsed: true,
+                    orderBy: {
+                        id: "asc",
                     },
                 });
-            }
 
-            // 10. Vaciar el carrito después de crear la orden y el pago.
-            await tx.cartItem.deleteMany({
-                where: { userId },
-            });
+                if (cartItems.length === 0) {
+                    throw new Error("CART_EMPTY");
+                }
 
-            // Devolvemos la orden junto con su registro de pago.
-            return {
-                ...newOrder,
-                payment,
-            };
+                // 7. Consultar usuario.
+                const currentUser = await tx.user.findUnique({
+                    where: { id: userId },
+                });
 
-            }, {
+                if (!currentUser) {
+                    throw new Error("USER_NOT_FOUND");
+                }
+
+                // 8. Validar y reservar inventario.
+                for (const item of cartItems) {
+                    if (!item.variant) {
+                        throw new Error("VARIANT_REQUIRED");
+                    }
+
+                    if (item.variant.productId !== item.productId) {
+                        throw new Error("INVALID_VARIANT");
+                    }
+
+                    if (
+                        !Number.isInteger(item.quantity) ||
+                        item.quantity <= 0
+                    ) {
+                        throw new Error("INVALID_QUANTITY");
+                    }
+
+                    if (item.variant.stock < item.quantity) {
+                        throw new Error("INSUFFICIENT_STOCK");
+                    }
+
+                    const stockUpdate =
+                        await tx.productVariant.updateMany({
+                            where: {
+                                id: item.variant.id,
+                                productId: item.productId,
+                                stock: {
+                                    gte: item.quantity,
+                                },
+                            },
+                            data: {
+                                stock: {
+                                    decrement: item.quantity,
+                                },
+                            },
+                        });
+
+                    if (stockUpdate.count !== 1) {
+                        throw new Error("STOCK_CHANGED");
+                    }
+                }
+
+                // 9. Calcular subtotal.
+                const subtotal = cartItems.reduce(
+                    (total, item) =>
+                        total +
+                        item.product.price * item.quantity,
+                    0
+                );
+
+                // 10. Aplicar STYLE11.
+                let discountAmount = 0;
+                let promoCode: string | null = null;
+
+                if (
+                    currentUser.welcomeCode === "STYLE11" &&
+                    currentUser.welcomeDiscountUsed === false
+                ) {
+                    discountAmount = Math.round(
+                        subtotal * 0.11
+                    );
+
+                    promoCode = "STYLE11";
+                }
+
+                const totalAmount =
+                    subtotal - discountAmount;
+
+                // 11. Crear el pedido.
+                const newOrder = await tx.order.create({
+                    data: {
+                        userId,
+                        checkoutKey,
+
+                        subtotal,
+                        discountAmount,
+                        promoCode,
+                        totalAmount,
+
+                        welcomeDiscountConsumed:
+                            promoCode === "STYLE11",
+
+                        welcomeDiscountRestored: false,
+
+                        orderItems: {
+                            create: cartItems.map((item) => ({
+                                productId: item.productId,
+                                variantId: item.variantId!,
+                                quantity: item.quantity,
+                                unitPrice: item.product.price,
+                                size: item.variant!.size,
+                                color: item.variant!.color,
+                            })),
+                        },
+                    },
+                    include: {
+                        orderItems: {
+                            include: {
+                                product: true,
+                                variant: true,
+                            },
+                        },
+                    },
+                });
+
+                // 12. Crear el registro de pago.
+                const payment = await tx.payment.create({
+                    data: {
+                        orderId: newOrder.id,
+                        provider: "WHATSAPP",
+                        amount: newOrder.totalAmount,
+                        status: "PENDING",
+                        reference: `ORD-${newOrder.id}`,
+                    },
+                });
+
+                // 13. Marcar el beneficio como usado.
+                if (promoCode === "STYLE11") {
+                    await tx.user.update({
+                        where: { id: userId },
+                        data: {
+                            welcomeDiscountUsed: true,
+                        },
+                    });
+                }
+
+                // 14. Vaciar carrito.
+                await tx.cartItem.deleteMany({
+                    where: { userId },
+                });
+
+                return {
+                    order: {
+                        ...newOrder,
+                        payment,
+                    },
+                    alreadyCreated: false,
+                };
+            },
+            {
+                isolationLevel:
+                    Prisma.TransactionIsolationLevel.ReadCommitted,
                 maxWait: 5000,
                 timeout: 15000,
+            }
+        );
+
+        return res
+            .status(result.alreadyCreated ? 200 : 201)
+            .json({
+                message: result.alreadyCreated
+                    ? "Pedido recuperado correctamente"
+                    : "Pedido creado correctamente",
+                alreadyCreated: result.alreadyCreated,
+                ...result.order,
             });
 
-        // Orden y pago creados correctamente.
-        return res.status(201).json({
-            message: "Pedido creado correctamente",
-            ...result,
-        });
-
-    } catch (error: any) {
+    } catch (error: unknown) {
         console.error("Error al crear pedido:", error);
 
-        // Errores controlados.
-        switch (error.message) {
+        // Si la restricción única detecta que
+        // el pedido ya existe, recuperarlo.
+        if (
+            error instanceof Prisma.PrismaClientKnownRequestError &&
+            error.code === "P2002"
+        ) {
+            const recoveredOrder = await findExistingOrder(
+                userId,
+                checkoutKey
+            );
+
+            if (recoveredOrder) {
+                return res.status(200).json({
+                    message: "Pedido recuperado correctamente",
+                    alreadyCreated: true,
+                    ...recoveredOrder,
+                });
+            }
+        }
+
+        const code =
+            error instanceof Error ? error.message : "";
+
+        switch (code) {
             case "CART_EMPTY":
                 return res.status(400).json({
                     message: "Tu carrito está vacío",
@@ -246,29 +351,32 @@ export default async function handler(
             case "VARIANT_REQUIRED":
                 return res.status(400).json({
                     message:
-                        "Uno de tus productos no tiene talla y color seleccionados. Revisa tu carrito.",
+                        "Uno de tus productos no tiene talla y color seleccionados.",
                 });
 
             case "INVALID_VARIANT":
                 return res.status(400).json({
-                    message: "Una de las variantes seleccionadas no es válida.",
+                    message:
+                        "Una de las variantes seleccionadas no es válida.",
                 });
 
             case "INVALID_QUANTITY":
                 return res.status(400).json({
-                    message: "Una de las cantidades del carrito no es válida.",
+                    message:
+                        "Una de las cantidades del carrito no es válida.",
                 });
 
             case "INSUFFICIENT_STOCK":
             case "STOCK_CHANGED":
                 return res.status(409).json({
                     message:
-                        "Lo sentimos, las existencias de uno de tus productos cambiaron. Revisa tu carrito antes de continuar.",
+                        "Las existencias cambiaron. Revisa tu carrito.",
                 });
 
             default:
                 return res.status(500).json({
-                    message: "No se pudo crear tu pedido. Inténtalo nuevamente.",
+                    message:
+                        "No se pudo completar tu pedido. Inténtalo nuevamente.",
                 });
         }
     }
