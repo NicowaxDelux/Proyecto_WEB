@@ -19,6 +19,8 @@ export default async function handler(
     res: NextApiResponse
 ) {
 
+    res.setHeader("Cache-Control", "no-store");
+
     // ==========================================
     // 1. VALIDAR MÉTODO HTTP
     // ==========================================
@@ -55,7 +57,8 @@ export default async function handler(
     const paymentId = Number(req.query.id);
 
     if (
-        !Number.isInteger(paymentId) ||
+        typeof req.query.id !== "string" ||
+        !Number.isSafeInteger(paymentId) ||
         paymentId <= 0
     ) {
 
@@ -86,11 +89,12 @@ export default async function handler(
         // 6. IDENTIFICAR PEDIDO Y USUARIO
         // ==========================================
 
-        // Esta consulta es preliminar.
-        // Dentro de la transacción volveremos a
-        // consultar los datos bajo bloqueo.
+        // Consulta preliminar.
+        // Los datos serán consultados nuevamente
+        // dentro de la transacción bajo bloqueo.
 
         const paymentOwner = await prisma.payment.findUnique({
+
             where: {
                 id: paymentId,
             },
@@ -107,6 +111,7 @@ export default async function handler(
         });
 
         if (!paymentOwner) {
+
             return res.status(404).json({
                 message: "Pago no encontrado",
             });
@@ -117,10 +122,15 @@ export default async function handler(
         // ==========================================
 
         const updatedPayment = await prisma.$transaction(
+
             async (tx) => {
 
+                // ==================================
                 // BLOQUEO 1: USUARIO
-                // Mismo orden que checkout y cancelación.
+                // ==================================
+
+                // Mismo orden que checkout,
+                // cancelación y gestión de reservas.
 
                 const lockedUsers = await tx.$queryRaw<
                     Array<{ id: number }>
@@ -132,10 +142,13 @@ export default async function handler(
                 `;
 
                 if (lockedUsers.length === 0) {
+
                     throw new Error("USER_NOT_FOUND");
                 }
 
+                // ==================================
                 // BLOQUEO 2: PEDIDO
+                // ==================================
 
                 const lockedOrders = await tx.$queryRaw<
                     Array<{ id: number }>
@@ -143,10 +156,12 @@ export default async function handler(
                     SELECT id
                     FROM \`Order\`
                     WHERE id = ${paymentOwner.orderId}
+                    AND userId = ${paymentOwner.order.userId}
                     FOR UPDATE
                 `;
 
                 if (lockedOrders.length === 0) {
+
                     throw new Error("ORDER_NOT_FOUND");
                 }
 
@@ -155,6 +170,7 @@ export default async function handler(
                 // ==========================================
 
                 const payment = await tx.payment.findUnique({
+
                     where: {
                         id: paymentId,
                     },
@@ -174,7 +190,19 @@ export default async function handler(
                 });
 
                 if (!payment) {
+
                     throw new Error("PAYMENT_NOT_FOUND");
+                }
+
+                // Verificar que el pago continúa asociado
+                // al pedido y usuario que hemos bloqueado.
+
+                if (
+                    payment.orderId !== paymentOwner.orderId ||
+                    payment.order.userId !== paymentOwner.order.userId
+                ) {
+
+                    throw new Error("PAYMENT_ASSOCIATION_CHANGED");
                 }
 
                 // ==========================================
@@ -182,54 +210,90 @@ export default async function handler(
                 // ==========================================
 
                 if (payment.order.status === "CANCELLED") {
+
                     throw new Error("ORDER_CANCELLED");
                 }
 
+                // ==========================================
+                // 10. IDEMPOTENCIA DEL PAGO
+                // ==========================================
+
                 // Si el pago ya tiene el estado solicitado,
-                // devolvemos el registro sin modificarlo.
+                // no volvemos a modificar su estado.
 
                 if (payment.status === status) {
-                    return payment;
+
+                    // NUEVO:
+                    // Corregir revisiones que hayan quedado
+                    // activas en pagos ya confirmados.
+
+                    if (
+                        status === "PAID" &&
+                        payment.order.paymentUnderReview
+                    ) {
+
+                        await tx.order.update({
+
+                            where: {
+                                id: payment.orderId,
+                            },
+
+                            data: {
+                                paymentUnderReview: false,
+                            },
+                        });
+                    }
+
+                    // Devolver el registro actualizado.
+
+                    return tx.payment.findUniqueOrThrow({
+
+                        where: {
+                            id: paymentId,
+                        },
+                    });
                 }
 
                 // ==========================================
-                // 10. PROTEGER PAGOS FINALIZADOS
+                // 11. PROTEGER PAGOS FINALIZADOS
                 // ==========================================
 
                 if (
                     payment.status === "PAID" ||
                     payment.status === "CANCELLED"
                 ) {
-                    throw new Error("PAYMENT_ALREADY_FINALIZED");
+
+                    throw new Error(
+                        "PAYMENT_ALREADY_FINALIZED"
+                    );
                 }
 
                 // ==========================================
-                // 11. EVITAR PAGOS CONFIRMADOS DUPLICADOS
+                // 12. EVITAR PAGOS CONFIRMADOS DUPLICADOS
                 // ==========================================
 
                 if (status === "PAID") {
 
                     const anotherConfirmedPayment =
                         payment.order.payment.some(
+
                             (otherPayment) =>
                                 otherPayment.id !== payment.id &&
                                 otherPayment.status === "PAID"
                         );
 
                     if (anotherConfirmedPayment) {
+
                         throw new Error("ORDER_ALREADY_PAID");
                     }
                 }
 
                 // ==========================================
-                // 12. ACTUALIZAR ESTADO DEL PAGO
+                // 13. ACTUALIZAR ESTADO DEL PAGO
                 // ==========================================
 
-                // No modificamos Order.status.
-                // Los estados de pedido y pago
-                // siguen siendo independientes.
+                const updated = await tx.payment.update({
 
-                return tx.payment.update({
                     where: {
                         id: paymentId,
                     },
@@ -239,7 +303,48 @@ export default async function handler(
                     },
                 });
 
+                // ==========================================
+                // 14. FINALIZAR REVISIÓN AUTOMÁTICAMENTE
+                // ==========================================
+
+                // NUEVO:
+                // Cuando el administrador confirma el pago,
+                // ya no necesitamos mantener la protección
+                // temporal de revisión.
+                //
+                // El pago confirmado protege directamente
+                // al pedido contra el vencimiento.
+
+                if (
+                    status === "PAID" &&
+                    payment.order.paymentUnderReview
+                ) {
+
+                    await tx.order.update({
+
+                        where: {
+                            id: payment.orderId,
+                        },
+
+                        data: {
+                            paymentUnderReview: false,
+                        },
+                    });
+                }
+
+                // IMPORTANTE:
+                // No modificamos Order.status.
+                // No modificamos expiresAt.
+                // No modificamos el inventario.
+                // No modificamos el descuento STYLE11.
+                //
+                // Ambas actualizaciones pertenecen
+                // a la misma transacción.
+
+                return updated;
+
             },
+
             {
                 isolationLevel:
                     Prisma.TransactionIsolationLevel.ReadCommitted,
@@ -250,11 +355,16 @@ export default async function handler(
         );
 
         // ==========================================
-        // 13. RESPUESTA EXITOSA
+        // 15. RESPUESTA EXITOSA
         // ==========================================
 
         return res.status(200).json({
-            message: "Estado del pago actualizado correctamente",
+
+            message:
+                status === "PAID"
+                    ? "Pago confirmado correctamente. Revisión finalizada."
+                    : "Estado del pago actualizado correctamente",
+
             payment: updatedPayment,
         });
 
@@ -266,7 +376,7 @@ export default async function handler(
         );
 
         // ==========================================
-        // 14. ERRORES CONTROLADOS
+        // 16. ERRORES CONTROLADOS
         // ==========================================
 
         const errorCode =
@@ -314,6 +424,12 @@ export default async function handler(
                 message:
                     "Este pedido ya tiene otro pago confirmado.",
             },
+
+            PAYMENT_ASSOCIATION_CHANGED: {
+                status: 409,
+                message:
+                    "La información del pago cambió. Actualiza la página e inténtalo nuevamente.",
+            },
         };
 
         const controlledError = errors[errorCode];
@@ -321,11 +437,13 @@ export default async function handler(
         if (controlledError) {
 
             return res.status(controlledError.status).json({
+
                 message: controlledError.message,
             });
         }
 
         return res.status(500).json({
+
             message: "No se pudo actualizar el pago.",
         });
     }
