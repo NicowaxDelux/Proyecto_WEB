@@ -80,7 +80,22 @@ export default async function handler(
         );
 
         if (req.method === "GET") {
-            if (!existingOrder) return res.status(404).json({ message: "Intento no encontrado" });
+
+            if (!existingOrder) {
+
+                return res.status(404).json({
+                    message: "Intento no encontrado",
+                });
+            }
+
+            // Hora actual del servidor para sincronizar
+            // el contador de reservas del cliente.
+
+            res.setHeader(
+                "X-Server-Time",
+                Date.now().toString()
+            );
+
             return res.status(200).json(existingOrder);
         }
 
