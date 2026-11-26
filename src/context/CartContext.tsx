@@ -4,9 +4,13 @@ import {
     useState,
     ReactNode,
     useEffect,
-} from "react"
+} from "react";
 
-type CartItem ={
+// ==========================================
+// TIPO DE PRODUCTO DEL CARRITO
+// ==========================================
+
+type CartItem = {
     id: number;
     quantity: number;
 
@@ -14,107 +18,137 @@ type CartItem ={
         id: number;
         name: string;
         price: number;
-        imageUrl?: string;
-    }
+        imageUrl?: string | null;
+    };
+
+    // Información de la variante seleccionada.
+    variant: {
+        id: number;
+        size: string;
+        color: string;
+        stock: number;
+    } | null;
 };
 
+// ==========================================
+// TIPO DEL CONTEXTO
+// ==========================================
 
 type CartContextType = {
 
-    isOpen: Boolean;
+    isOpen: boolean;
     cartItems: CartItem[];
     totalPrice: number;
-
 
     openCart: () => void;
     closeCart: () => void;
     refreshCart: () => Promise<void>;
 };
 
+// ==========================================
+// CREAR CONTEXTO
+// ==========================================
+
 const CartContext = createContext<CartContextType>(
     {} as CartContextType
 );
 
-export function CartProvider({
+// ==========================================
+// PROVEEDOR DEL CARRITO
+// ==========================================
 
+export function CartProvider({
     children,
-}:{
+}: {
     children: ReactNode;
 }) {
 
-    //estado del carrito
+    // Estado del carrito.
     const [isOpen, setIsOpen] = useState(false);
 
-    const [cartItems, setCartItems] = useState<CartItem[]>([]);
-    
+    const [cartItems, setCartItems] =
+        useState<CartItem[]>([]);
+
     const [totalPrice, setTotalPrice] = useState(0);
-    
-    //abrir carrito
+
+    // Abrir carrito.
     const openCart = () => setIsOpen(true);
 
-    //cerrar carrito  
+    // Cerrar carrito.
     const closeCart = () => setIsOpen(false);
 
-    //refrescar carrito
-    const refreshCart =async() =>{
+    // ==========================================
+    // REFRESCAR CARRITO
+    // ==========================================
+
+    const refreshCart = async () => {
 
         const token = localStorage.getItem("token");
-        
-        // Usuario no logueado
-        if(!token) {
-            setCartItems([]);
-            setTotalPrice(0);
-            return;
-        } 
-            
-        const res = await fetch("/api/cart",{
-            method: "GET",
-            cache: "no-store",
 
-            
-            headers: {
-                Authorization: `Bearer ${token}`,
-            }, 
-        });
-
-        const data = await res.json();
-        
-        // Si la API devolvió un error
-        if(!Array.isArray(data)) {
+        // Usuario no logueado.
+        if (!token) {
             setCartItems([]);
             setTotalPrice(0);
             return;
         }
 
-        setCartItems(data);
+        const res = await fetch("/api/cart", {
+            method: "GET",
+            cache: "no-store",
 
-        //calcular precio total
-        const totalPrice= data.reduce(
-            (acc: any, item: any) => {
-                return acc+ (item.product.price * item.quantity);
-            },0
+            headers: {
+                Authorization: `Bearer ${token}`,
+            },
+        });
+
+        const data = await res.json();
+
+        // Comprobar que la API respondió correctamente.
+        if (!res.ok || !Array.isArray(data)) {
+            setCartItems([]);
+            setTotalPrice(0);
+            return;
+        }
+
+        // Guardar los productos del carrito.
+        const items: CartItem[] = data;
+
+        setCartItems(items);
+
+        // Calcular el precio total.
+        const calculatedTotal = items.reduce(
+            (acc, item) => {
+                return acc + (
+                    item.product.price * item.quantity
+                );
+            },
+            0
         );
 
-        setTotalPrice(totalPrice);
+        setTotalPrice(calculatedTotal);
     };
 
-    //cargar carrito al iniciar la app
+    // ==========================================
+    // CARGAR CARRITO AL INICIAR LA APP
+    // ==========================================
+
     useEffect(() => {
-        refreshCart()
+        refreshCart();
+    }, []);
 
-    },[]);
-
+    // ==========================================
+    // COMPARTIR CONTEXTO
+    // ==========================================
 
     return (
         <CartContext.Provider
-
             value={{
                 isOpen,
                 openCart,
                 closeCart,
                 cartItems,
                 totalPrice,
-                refreshCart
+                refreshCart,
             }}
         >
             {children}
@@ -122,4 +156,5 @@ export function CartProvider({
     );
 }
 
+// Hook personalizado para utilizar el carrito.
 export const useCart = () => useContext(CartContext);
