@@ -3,6 +3,10 @@ import Navbar from "../components/Navbar";
 import BackButton from "../components/BackButton";
 import toast from "react-hot-toast";
 import { useCart } from "../context/CartContext";
+import ReservationCountdown, {
+    useReservationCountdown,
+    canContinueReservationPayment,
+} from "../components/ReservationCountdown";
 
 // Estructura de los productos que devuelve /api/cart.
 type CheckoutItem = {
@@ -23,13 +27,31 @@ type CheckoutItem = {
 };
 
 type CreatedOrder = {
+
     id: number;
     status: string;
-    payment: { status: string }[];
+
+    // ==========================================
+    // INFORMACIÓN DE LA RESERVA
+    // ==========================================
+    expiresAt: string | null;
+    expiredAt: string | null;
+    paymentUnderReview: boolean;
+
+    // ==========================================
+    // INFORMACIÓN DEL PAGO
+    // ==========================================
+    payment: {
+        status: string;
+    }[];
     subtotal: number;
     discountAmount: number;
     promoCode: string | null;
     totalAmount: number;
+
+    // ==========================================
+    // PRODUCTOS DEL PEDIDO
+    // ==========================================
     orderItems: {
         quantity: number;
         unitPrice: number;
@@ -53,6 +75,14 @@ export default function Checkout() {
     const { refreshCart } = useCart();
     const checkoutInProgress = useRef(false);
     const [createdOrder, setCreatedOrder] = useState<CreatedOrder | null>(null);
+    // ==========================================
+    // CONTROL DEL TIEMPO DE RESERVA
+    // ==========================================
+    const { status: reservationStatus, canContinuePayment} = useReservationCountdown(createdOrder);
+    // Evitar múltiples solicitudes al verificar
+    // el pedido antes de abrir WhatsApp.
+    const [verifyingOrder, setVerifyingOrder] = useState(false);
+    const whatsappInProgress = useRef(false);
 
     const [recovering, setRecovering] = useState(true);
     const [recoveryError, setRecoveryError] = useState(false);
@@ -387,9 +417,20 @@ export default function Checkout() {
         return whatsappUrl;
     };
 
-    const canContinue = createdOrder?.status === "PENDING" &&
-        createdOrder.payment.some(p => p.status === "PENDING") &&
-        !createdOrder.payment.some(p => p.status === "PAID");
+    // ==========================================
+    // VALIDAR SI EL CLIENTE PUEDE PAGAR
+    // ==========================================
+    const canContinue =
+        Boolean(createdOrder) &&
+        canContinuePayment;
+
+    // Permitir contactar con la tienda sin
+    // solicitar una nueva transferencia.
+    const canContactStore =
+        reservationStatus === "EXPIRED" ||
+        reservationStatus === "CANCELLED" ||
+        reservationStatus === "UNDER_REVIEW" ||
+        reservationStatus === "UNAVAILABLE";
 
     const startNewPurchase = async () => {
         const token = localStorage.getItem("token");
@@ -400,26 +441,155 @@ export default function Checkout() {
         await loadCart();
     };
 
+// ==========================================
+// VERIFICAR PEDIDO Y ABRIR WHATSAPP
+// ==========================================
+
     const openWhatsapp = async () => {
+
+        if (whatsappInProgress.current) return;
+
         const token = localStorage.getItem("token");
-        if (!token || !createdOrder || !whatsappReady) return;
+
+        if ( !token || !createdOrder || !whatsappReady
+        ) { return;}
+
+        whatsappInProgress.current = true;
+
+        setVerifyingOrder(true);
+
         try {
-            const key = sessionStorage.getItem(storageKey(token));
-            if (!key) return;
-            const res = await fetch(`/api/orders/checkout?checkoutKey=${encodeURIComponent(key)}`, {
-                headers: { Authorization: `Bearer ${token}` }, cache: "no-store",
-            });
-            if (!res.ok || localStorage.getItem("token") !== token) throw new Error("RECOVERY_FAILED");
-            const order: CreatedOrder = await res.json();
-            setCreatedOrder(order);
-            if (order.status !== "PENDING" || !order.payment.some(p => p.status === "PENDING") || order.payment.some(p => p.status === "PAID")) {
-                toast.error("Este pedido ya no está disponible para pagar.");
+
+            // Recuperar la clave del pedido actual.
+
+            const key = sessionStorage.getItem(
+                storageKey(token)
+            );
+
+            if (!key) {
+
+                toast.error(
+                    "No se pudo recuperar tu pedido."
+                );
+
                 return;
             }
-            window.location.href = buildWhatsappUrl(order);
-        } catch {
-            toast.error("No pudimos verificar el pedido. Intenta nuevamente.");
+
+            // Consultar nuevamente el backend
+            // antes de continuar con el pago.
+
+            const res = await fetch(
+                `/api/orders/checkout?checkoutKey=${encodeURIComponent(key)}`,
+                {
+                    headers: {
+                        Authorization: `Bearer ${token}`,
+                    },
+
+                    cache: "no-store",
+                }
+            );
+
+            if (!res.ok) {
+
+                throw new Error("RECOVERY_FAILED");
+            }
+
+            const order: CreatedOrder = await res.json();
+
+            // Comprobar que la sesión y el intento
+            // de compra no hayan cambiado.
+
+            if (
+                localStorage.getItem("token") !== token ||
+                sessionStorage.getItem(storageKey(token)) !== key
+            ) {
+                return;
+            }
+
+            if (order.id !== createdOrder.id) {
+
+                throw new Error("ORDER_MISMATCH");
+            }
+
+            // Actualizar la información del pedido.
+
+            setCreatedOrder(order);
+
+            // Verificar el estado actualizado
+            // del pago y la fecha de vencimiento.
+
+            if (!canContinueReservationPayment(order)) {
+
+                toast.error(
+                    "Este pedido ya no está disponible " +
+                    "para realizar un nuevo pago."
+                );
+
+                return;
+            }
+
+            // Continuar únicamente si la reserva
+            // y el estado del pago lo permiten.
+
+            window.location.href =
+                buildWhatsappUrl(order);
+
+        } catch (error) {
+
+            console.error(
+                "Error verificando el pedido:",
+                error
+            );
+
+            toast.error(
+                "No pudimos verificar el pedido. " +
+                "Intenta nuevamente."
+            );
+
+        } finally {
+
+            whatsappInProgress.current = false;
+
+            setVerifyingOrder(false);
         }
+    };
+
+    // ==========================================
+    // CONTACTAR CON LA TIENDA
+    // SIN SOLICITAR UN NUEVO PAGO
+    // ==========================================
+
+    const contactStoreAboutOrder = () => {
+
+        if ( !createdOrder || !whatsappReady
+        ) {
+            return;
+        }
+
+        const messageText = [
+
+            "Hola 👋 Martha Store.",
+
+            "",
+
+            `Quisiera consultar el estado de mi pedido #${createdOrder.id}.`,
+
+            "",
+
+            "¿Podrían ayudarme a verificar su estado " +
+            "y la disponibilidad de los productos?",
+
+            "",
+
+            "¡Gracias!",
+
+        ].join("\n");
+
+        const whatsappUrl =
+            `https://wa.me/${whatsappNumber}` +
+            `?text=${encodeURIComponent(messageText)}`;
+
+        window.location.href = whatsappUrl;
     };
 
     return (
@@ -437,44 +607,193 @@ export default function Checkout() {
                         <a href="/my-orders" className="ml-4 underline">Mis pedidos</a>
                     </div>
                 )}
-                {createdOrder && !recovering && (
-                    <div className="mt-6 rounded-3xl border border-green-200 bg-green-50 p-5 shadow-sm md:p-6">
-                        <div className="mb-3 text-3xl">✅</div>
+                
+                {/* CONFIRMACIÓN DEL PEDIDO Y RESERVA          */}
 
-                        <h2 className="text-xl font-black text-gray-900">
+                {createdOrder && !recovering && (
+
+                    <div className="mt-6 rounded-3xl border border-green-200 bg-green-50 p-5 shadow-sm md:p-6">
+
+                        {/* ICONO DE CONFIRMACIÓN */}
+
+                        <div className="mb-4 flex h-12 w-12 items-center justify-center rounded-full bg-green-100 text-2xl text-green-700">
+
+                            ✓
+
+                        </div>
+
+                        {/* TÍTULO */}
+
+                        <h2 className="text-xl font-black text-gray-900 md:text-2xl">
+
                             ¡Tu pedido fue registrado!
+
                         </h2>
 
+                        {/* INFORMACIÓN DEL PEDIDO */}
+
                         <p className="mt-2 text-sm leading-6 text-gray-700">
+
                             Tu pedido #{createdOrder.id} ya está guardado.
-                            {canContinue ? "Puedes continuar por WhatsApp para coordinar el pago." : "Consulta el estado actualizado en Mis pedidos."}
+
+                            {" "}
+
+                            {canContinue
+
+                                ? "Puedes continuar por WhatsApp para coordinar el pago."
+
+                                : "Consulta la información actualizada de tu pedido."}
+
                         </p>
 
-                        <p className="mt-2 text-sm font-semibold text-gray-800">
-                            Total: {formatCOP(createdOrder.totalAmount)}
-                        </p>
+                        {/* TOTAL DEFINITIVO */}
+
+                        <div className="mt-5 flex flex-wrap items-center justify-between gap-3 border-y border-green-200 py-4">
+
+                            <span className="text-sm font-medium text-gray-600">
+
+                                Total de tu pedido
+
+                            </span>
+
+                            <strong className="text-2xl font-black tracking-tight text-gray-900">
+
+                                {formatCOP(createdOrder.totalAmount)}
+
+                            </strong>
+
+                        </div>
+
+                        {/* ================================== */}
+                        {/* CONTADOR DE RESERVA                */}
+                        {/* ================================== */}
+
+                        <div className="mt-5">
+
+                            <ReservationCountdown
+                                order={createdOrder}
+                            />
+
+                        </div>
+
+                        {/* ================================== */}
+                        {/* CONTINUAR CON EL PAGO              */}
+                        {/* ================================== */}
 
                         {canContinue && (
-                            <button onClick={openWhatsapp} disabled={!whatsappReady} className="mt-5 w-full rounded-full bg-green-600 px-6 py-4 font-bold text-white disabled:opacity-50">
-                                💬 Abrir WhatsApp
+
+                            <button
+                                type="button"
+                                onClick={openWhatsapp}
+                                disabled={
+                                    !whatsappReady ||
+                                    verifyingOrder
+                                }
+                                className="mt-5 flex w-full items-center justify-center gap-3 rounded-full bg-green-600 px-6 py-4 font-bold text-white transition hover:bg-green-700 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+
+                                <span className="text-xl">
+
+                                    💬
+
+                                </span>
+
+                                {verifyingOrder
+
+                                    ? "Verificando tu pedido..."
+
+                                    : "Abrir WhatsApp"}
+
                             </button>
+
                         )}
-                        <button onClick={startNewPurchase} className="mt-3 w-full rounded-full border border-gray-300 bg-white px-6 py-4 font-semibold">
+
+                        {/* ================================== */}
+                        {/* CONTACTAR CON LA TIENDA            */}
+                        {/* ================================== */}
+
+                        {canContactStore && (
+
+                            <button
+                                type="button"
+                                onClick={contactStoreAboutOrder}
+                                disabled={
+                                    !whatsappReady ||
+                                    verifyingOrder
+                                }
+                                className="mt-5 flex w-full items-center justify-center gap-3 rounded-full border border-green-600 bg-white px-6 py-4 font-semibold text-green-700 transition hover:bg-green-100 disabled:cursor-not-allowed disabled:opacity-50"
+                            >
+
+                                <span>
+
+                                    💬
+
+                                </span>
+
+                                Contactar con la tienda
+
+                            </button>
+
+                        )}
+
+                        {/* CONTACTO NO DISPONIBLE */}
+
+                        {(canContinue || canContactStore) &&
+                            !loadingWhatsapp &&
+                            !whatsappReady && (
+
+                            <p className="mt-3 rounded-xl bg-yellow-50 p-3 text-xs leading-5 text-yellow-800">
+
+                                El contacto de WhatsApp no está disponible
+                                temporalmente. Intenta nuevamente más tarde.
+
+                            </p>
+
+                        )}
+
+                        {/* ================================== */}
+                        {/* INICIAR UNA NUEVA COMPRA            */}
+                        {/* ================================== */}
+
+                        <button
+                            type="button"
+                            onClick={startNewPurchase}
+                            disabled={verifyingOrder}
+                            className="mt-3 w-full rounded-full border border-gray-300 bg-white px-6 py-4 font-semibold text-gray-800 transition hover:bg-gray-100 disabled:opacity-50"
+                        >
+
                             Iniciar una nueva compra
+
                         </button>
+
+                        {/* ================================== */}
+                        {/* MIS PEDIDOS                        */}
+                        {/* ================================== */}
 
                         <a
                             href="/my-orders"
                             className="mt-3 flex w-full items-center justify-center rounded-full border border-gray-300 bg-white px-6 py-4 text-center font-semibold text-gray-800 transition hover:bg-gray-100"
                         >
+
                             Ver mis pedidos
+
                         </a>
 
-                        <p className="mt-4 text-xs leading-5 text-gray-600">
-                            Si WhatsApp no se abre, puedes intentarlo
-                            nuevamente desde este botón.
-                            No necesitas crear otro pedido.
-                        </p>
+                        {/* INFORMACIÓN ADICIONAL */}
+
+                        {canContinue && (
+
+                            <p className="mt-4 text-center text-xs leading-5 text-gray-600">
+
+                                Si WhatsApp no se abre, puedes intentarlo
+                                nuevamente desde este botón.
+
+                                No necesitas crear otro pedido.
+
+                            </p>
+
+                        )}
+
                     </div>
                 )}
 
