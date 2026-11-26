@@ -1,8 +1,9 @@
-import type { NextApiRequest, NextApiResponse } from "next";
+import type { NextApiRequest, NextApiResponse, } from "next";
 import { Prisma } from "@prisma/client";
 import { prisma } from "../../../../lib/prisma";
 import { verifyToken } from "../../../../middleware/auth";
 import { isAdmin } from "../../../../middleware/isAdmin";
+import { cancelOrder } from "../../../../lib/cancelOrder";
 
 // ==========================================
 // ESTADOS PERMITIDOS
@@ -56,7 +57,10 @@ export default async function handler(
 
     const orderId = Number(req.query.id);
 
-    if (!Number.isInteger(orderId) || orderId <= 0) {
+    if (
+        !Number.isInteger(orderId) ||
+        orderId <= 0
+    ) {
 
         return res.status(400).json({
             message: "ID de pedido inválido",
@@ -78,19 +82,22 @@ export default async function handler(
     try {
 
         // ==========================================
-        // 5. IDENTIFICAR EL USUARIO DEL PEDIDO
+        // 5. IDENTIFICAR USUARIO DEL PEDIDO
         // ==========================================
 
-        const orderOwner = await prisma.order.findUnique({
-            where: {
-                id: orderId,
-            },
-            select: {
-                userId: true,
-            },
-        });
+        const orderOwner =
+            await prisma.order.findUnique({
+                where: {
+                    id: orderId,
+                },
+
+                select: {
+                    userId: true,
+                },
+            });
 
         if (!orderOwner) {
+
             return res.status(404).json({
                 message: "Pedido no encontrado",
             });
@@ -100,242 +107,147 @@ export default async function handler(
         // 6. TRANSACCIÓN SEGURA
         // ==========================================
 
-        const updatedOrder = await prisma.$transaction(
-            async (tx) => {
+        const updatedOrder =
+            await prisma.$transaction(
 
-                // Primero bloqueamos al usuario.
-                // Este es el mismo orden utilizado
-                // por el checkout.
+                async (tx) => {
 
-                const lockedUsers = await tx.$queryRaw<
-                    Array<{ id: number }>
-                >`
-                    SELECT id
-                    FROM \`User\`
-                    WHERE id = ${orderOwner.userId}
-                    FOR UPDATE
-                `;
+                    // BLOQUEO 1: USUARIO
 
-                if (lockedUsers.length === 0) {
-                    throw new Error("USER_NOT_FOUND");
-                }
+                    const lockedUsers =
+                        await tx.$queryRaw<
+                            Array<{ id: number }>
+                        >`
+                            SELECT id
+                            FROM \`User\`
+                            WHERE id = ${orderOwner.userId}
+                            FOR UPDATE
+                        `;
 
-                // Después bloqueamos el pedido.
-                // Así evitamos cancelaciones simultáneas.
-
-                const lockedOrders = await tx.$queryRaw<
-                    Array<{ id: number }>
-                >`
-                    SELECT id
-                    FROM \`Order\`
-                    WHERE id = ${orderId}
-                    FOR UPDATE
-                `;
-
-                if (lockedOrders.length === 0) {
-                    throw new Error("ORDER_NOT_FOUND");
-                }
-
-                // Consultar la información actualizada.
-                const order = await tx.order.findUnique({
-                    where: {
-                        id: orderId,
-                    },
-
-                    include: {
-                        orderItems: true,
-
-                        payment: {
-                            select: {
-                                status: true,
-                            },
-                        },
-                    },
-                });
-
-                if (!order) {
-                    throw new Error("ORDER_NOT_FOUND");
-                }
-
-                // ==========================================
-                // 7. VALIDAR TRANSICIONES
-                // ==========================================
-
-                if (order.status === "CANCELLED") {
-                    throw new Error("ORDER_ALREADY_CANCELLED");
-                }
-
-                if (
-                    order.status === "DELIVERED" &&
-                    status !== "DELIVERED"
-                ) {
-                    throw new Error("ORDER_ALREADY_DELIVERED");
-                }
-
-                // Si el estado no cambia, no hacemos nada.
-                if (order.status === status) {
-                    return order;
-                }
-
-                // ==========================================
-                // 8. CANCELAR PEDIDO
-                // ==========================================
-
-                if (status === "CANCELLED") {
-
-                    // No cancelar pedidos con pagos confirmados.
-                    const hasPaidPayment = order.payment.some(
-                        (payment) => payment.status === "PAID"
-                    );
-
-                    if (hasPaidPayment) {
-                        throw new Error("ORDER_HAS_CONFIRMED_PAYMENT");
+                    if (lockedUsers.length === 0) {
+                        throw new Error(
+                            "USER_NOT_FOUND"
+                        );
                     }
 
-                    // No cancelar pedidos enviados o entregados.
-                    if (
-                        order.status === "SHIPPED" ||
-                        order.status === "DELIVERED"
-                    ) {
-                        throw new Error("ORDER_CANNOT_BE_CANCELLED");
+                    // BLOQUEO 2: PEDIDO
+
+                    const lockedOrders =
+                        await tx.$queryRaw<
+                            Array<{ id: number }>
+                        >`
+                            SELECT id
+                            FROM \`Order\`
+                            WHERE id = ${orderId}
+                            FOR UPDATE
+                        `;
+
+                    if (lockedOrders.length === 0) {
+                        throw new Error(
+                            "ORDER_NOT_FOUND"
+                        );
                     }
 
                     // ==========================================
-                    // 9. RESTAURAR INVENTARIO
+                    // 7. CONSULTAR PEDIDO ACTUALIZADO
                     // ==========================================
 
-                    for (const item of order.orderItems) {
-
-                        if (!item.variantId) {
-                            throw new Error("ORDER_VARIANT_MISSING");
-                        }
-
-                        if (
-                            !Number.isInteger(item.quantity) ||
-                            item.quantity <= 0
-                        ) {
-                            throw new Error("INVALID_ORDER_QUANTITY");
-                        }
-
-                        const restored = await tx.productVariant.updateMany({
+                    const order =
+                        await tx.order.findUnique({
                             where: {
-                                id: item.variantId,
-                                productId: item.productId,
+                                id: orderId,
                             },
 
-                            data: {
-                                stock: {
-                                    increment: item.quantity,
+                            include: {
+                                orderItems: true,
+
+                                payment: {
+                                    select: {
+                                        status: true,
+                                    },
                                 },
                             },
                         });
 
-                        if (restored.count !== 1) {
-                            throw new Error("ORDER_VARIANT_MISSING");
-                        }
+                    if (!order) {
+                        throw new Error(
+                            "ORDER_NOT_FOUND"
+                        );
                     }
 
                     // ==========================================
-                    // 10. COMPROBAR DESCUENTO STYLE11
+                    // 8. VALIDAR TRANSICIONES
                     // ==========================================
 
-                    let restoreWelcomeDiscount = false;
+                    if (order.status === "CANCELLED") {
+                        throw new Error(
+                            "ORDER_ALREADY_CANCELLED"
+                        );
+                    }
 
                     if (
-                        order.welcomeDiscountConsumed === true &&
-                        order.welcomeDiscountRestored === false &&
-                        order.promoCode === "STYLE11"
+                        order.status === "DELIVERED" &&
+                        status !== "DELIVERED"
                     ) {
+                        throw new Error(
+                            "ORDER_ALREADY_DELIVERED"
+                        );
+                    }
 
-                        // Buscar otros pedidos activos
-                        // que hayan consumido el beneficio.
-                        const otherWelcomeOrders = await tx.order.count({
-                            where: {
-                                userId: order.userId,
+                    // Si el estado no cambia,
+                    // no realizamos otra actualización.
 
-                                id: {
-                                    not: order.id,
-                                },
-
-                                welcomeDiscountConsumed: true,
-
-                                status: {
-                                    not: "CANCELLED",
-                                },
-                            },
-                        });
-
-                        restoreWelcomeDiscount =
-                            otherWelcomeOrders === 0;
+                    if (order.status === status) {
+                        return order;
                     }
 
                     // ==========================================
-                    // 11. ACTUALIZAR PEDIDO
+                    // 9. CANCELACIÓN CENTRALIZADA
                     // ==========================================
 
-                    const cancelledOrder = await tx.order.update({
+                    if (status === "CANCELLED") {
+
+                        return cancelOrder(
+                            tx,
+                            orderId,
+                            "MANUAL"
+                        );
+                    }
+
+                    // ==========================================
+                    // 10. ACTUALIZACIÓN NORMAL
+                    // ==========================================
+
+                    return tx.order.update({
                         where: {
                             id: orderId,
                         },
 
                         data: {
-                            status: "CANCELLED",
-
-                            welcomeDiscountRestored:
-                                restoreWelcomeDiscount
-                                    ? true
-                                    : order.welcomeDiscountRestored,
+                            status,
                         },
                     });
 
-                    // ==========================================
-                    // 12. RESTAURAR BENEFICIO AL USUARIO
-                    // ==========================================
+                },
 
-                    if (restoreWelcomeDiscount) {
+                {
+                    isolationLevel:
+                        Prisma.TransactionIsolationLevel
+                            .ReadCommitted,
 
-                        await tx.user.update({
-                            where: {
-                                id: order.userId,
-                            },
-
-                            data: {
-                                welcomeDiscountUsed: false,
-                            },
-                        });
-                    }
-
-                    return cancelledOrder;
+                    maxWait: 5000,
+                    timeout: 15000,
                 }
-
-                // ==========================================
-                // 13. ACTUALIZACIÓN NORMAL
-                // ==========================================
-
-                return tx.order.update({
-                    where: {
-                        id: orderId,
-                    },
-
-                    data: {
-                        status,
-                    },
-                });
-
-            },
-            {
-                isolationLevel: Prisma.TransactionIsolationLevel.ReadCommitted,
-                maxWait: 5000,
-                timeout: 15000,
-            }
-        );
+            );
 
         // ==========================================
-        // 14. RESPUESTA EXITOSA
+        // 11. RESPUESTA EXITOSA
         // ==========================================
 
         return res.status(200).json({
-            message: "Estado del pedido actualizado correctamente",
+            message:
+                "Estado del pedido actualizado correctamente",
+
             order: updatedOrder,
         });
 
@@ -347,15 +259,20 @@ export default async function handler(
         );
 
         // ==========================================
-        // 15. ERRORES CONTROLADOS
+        // 12. ERRORES CONTROLADOS
         // ==========================================
 
         const errorCode =
-            error instanceof Error ? error.message : "";
+            error instanceof Error
+                ? error.message
+                : "";
 
         const errors: Record<
             string,
-            { status: number; message: string }
+            {
+                status: number;
+                message: string;
+            }
         > = {
 
             USER_NOT_FOUND: {
@@ -370,12 +287,14 @@ export default async function handler(
 
             ORDER_ALREADY_CANCELLED: {
                 status: 409,
-                message: "Este pedido ya está cancelado.",
+                message:
+                    "Este pedido ya está cancelado.",
             },
 
             ORDER_ALREADY_DELIVERED: {
                 status: 409,
-                message: "No se puede modificar un pedido entregado.",
+                message:
+                    "No se puede modificar un pedido entregado.",
             },
 
             ORDER_HAS_CONFIRMED_PAYMENT: {
@@ -390,6 +309,12 @@ export default async function handler(
                     "No se puede cancelar un pedido enviado o entregado.",
             },
 
+            ORDER_PAYMENT_UNDER_REVIEW: {
+                status: 409,
+                message:
+                    "Este pedido tiene un pago en revisión. Resuelve la revisión antes de cancelarlo.",
+            },
+
             ORDER_VARIANT_MISSING: {
                 status: 409,
                 message:
@@ -401,18 +326,34 @@ export default async function handler(
                 message:
                     "El pedido contiene una cantidad inválida.",
             },
+
+            ORDER_NOT_PENDING: {
+                status: 409,
+                message:
+                    "El pedido no se encuentra pendiente.",
+            },
+
+            ORDER_NOT_EXPIRED: {
+                status: 409,
+                message:
+                    "La reserva del pedido todavía no ha vencido.",
+            },
         };
 
         const controlledError = errors[errorCode];
 
         if (controlledError) {
-            return res.status(controlledError.status).json({
-                message: controlledError.message,
-            });
+
+            return res
+                .status(controlledError.status)
+                .json({
+                    message: controlledError.message,
+                });
         }
 
         return res.status(500).json({
-            message: "Error actualizando el pedido",
+            message:
+                "Error actualizando el pedido",
         });
     }
 }
