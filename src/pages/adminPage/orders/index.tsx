@@ -779,11 +779,11 @@ export default function OrdersPage() {
 
             {/* ENCABEZADO */}
 
-            <div className="mb-8 flex flex-wrap items-center justify-between gap-4">
+            <div className="mb-6 flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
 
                 <div>
 
-                    <h1 className="text-4xl font-semibold">
+                    <h1 className="text-2xl font-semibold sm:text-4xl">
                         Pedidos
                     </h1>
 
@@ -800,7 +800,7 @@ export default function OrdersPage() {
                         updatingOrder !== null
                     }
                     onClick={() => void loadOrders()}
-                    className="rounded-xl border bg-white px-5 py-3 text-sm font-medium transition hover:bg-gray-100 disabled:opacity-50"
+                    className="w-full rounded-xl border bg-white px-5 py-3 text-sm sm:w-auto font-medium transition hover:bg-gray-100 disabled:opacity-50"
                 >
 
                     {loading
@@ -813,7 +813,7 @@ export default function OrdersPage() {
 
             {/* INFORMACIÓN SOBRE RESERVAS */}
 
-            <div className="mb-6 rounded-2xl border border-gray-200 bg-gray-50 p-5">
+            <div className="mb-6 rounded-2xl border border-gray-200 bg-gray-50 p-3 sm:p-5">
 
                 <h2 className="font-semibold text-gray-900">
                     Gestión de reservas
@@ -858,15 +858,15 @@ export default function OrdersPage() {
 
             {/* TABLA DE PEDIDOS */}
 
-            <div className="overflow-hidden rounded-2xl border bg-white">
+            <div className="min-w-0 xl:overflow-hidden xl:rounded-2xl xl:border xl:bg-white">
 
-                <div className="overflow-x-auto">
+                <div className="min-w-0 xl:overflow-x-auto">
 
-                    <table className="w-full min-w-[1100px]">
+                    <table className="block w-full xl:table xl:min-w-[1100px]" role="table">
 
                         {/* ENCABEZADOS */}
 
-                        <thead className="border-b bg-gray-50">
+                        <thead className="hidden border-b bg-gray-50 xl:table-header-group">
 
                             <tr className="text-left">
 
@@ -902,17 +902,17 @@ export default function OrdersPage() {
 
                         </thead>
 
-                        <tbody>
+                        <tbody className="block space-y-4 xl:table-row-group xl:space-y-0" role="rowgroup">
 
                             {/* CARGANDO */}
 
                             {loading && orders.length === 0 && (
 
-                                <tr>
+                                <tr role="row">
 
                                     <td
                                         colSpan={7}
-                                        className="p-12 text-center text-gray-500"
+                                        className="block rounded-xl bg-white p-5 text-center text-gray-500 xl:table-cell xl:p-12" role="cell"
                                     >
 
                                         Cargando pedidos...
@@ -929,11 +929,11 @@ export default function OrdersPage() {
                                 !loadError &&
                                 orders.length === 0 && (
 
-                                <tr>
+                                <tr role="row">
 
                                     <td
                                         colSpan={7}
-                                        className="p-12 text-center text-gray-500"
+                                        className="block rounded-xl bg-white p-5 text-center text-gray-500 xl:table-cell xl:p-12" role="cell"
                                     >
 
                                         No hay pedidos registrados.
@@ -1067,7 +1067,8 @@ export default function OrdersPage() {
 
                                     <tr
                                         key={order.id}
-                                        className={`border-b last:border-b-0 align-top transition-colors duration-200 ${
+                                        role="row"
+                                        className={`block min-w-0 rounded-2xl border bg-white p-3 align-top transition-colors duration-200 sm:p-4 xl:table-row xl:rounded-none xl:border-0 xl:border-b xl:p-0 xl:last:border-b-0 ${
                                             isExpanded &&
                                             hasReservationControls
                                                 ? "bg-gray-50/60"
@@ -1077,7 +1078,8 @@ export default function OrdersPage() {
 
                                         {/* ID DEL PEDIDO */}
 
-                                        <td className="px-5 py-4 font-medium">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4  font-medium">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Pedido</span>
 
                                             #{order.id}
 
@@ -1085,7 +1087,8 @@ export default function OrdersPage() {
 
                                         {/* CLIENTE */}
 
-                                        <td className="px-5 py-4">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4  ">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Cliente</span>
 
                                             <p className="font-medium">
 
@@ -1104,7 +1107,8 @@ export default function OrdersPage() {
 
                                         {/* TOTAL */}
 
-                                        <td className="whitespace-nowrap px-5 py-4 font-medium">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4  font-medium">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Total</span>
 
                                             {formatCOP(
                                                 order.totalAmount
@@ -1114,7 +1118,8 @@ export default function OrdersPage() {
 
                                         {/* ESTADO DEL PEDIDO */}
 
-                                        <td className="px-5 py-4">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4  ">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Estado del pedido</span>
 
                                             <select
                                                 value={order.status}
@@ -1128,7 +1133,8 @@ export default function OrdersPage() {
                                                         e.target.value
                                                     )
                                                 }
-                                                className="rounded-lg border bg-white px-3 py-2 text-sm outline-none focus:ring-2 focus:ring-black disabled:opacity-50"
+                                                aria-label={`Estado del pedido ${order.id}`}
+                                                className="min-h-[44px] w-full rounded-lg border bg-white px-3 py-2 text-sm xl:w-auto outline-none focus:ring-2 focus:ring-black disabled:opacity-50"
                                             >
 
                                                 <option value="PENDING">
@@ -1157,10 +1163,11 @@ export default function OrdersPage() {
 
                                         {/* ESTADO DEL PAGO */}
 
-                                        <td className="px-5 py-4">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4  ">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Pago</span>
 
                                             <span
-                                                className={`inline-flex whitespace-nowrap rounded-full px-3 py-1.5 text-xs font-semibold ${paymentStatus.className}`}
+                                                className={`inline-flex max-w-full rounded-full px-3 py-1.5 text-xs font-semibold ${paymentStatus.className}`}
                                             >
 
                                                 {paymentStatus.label}
@@ -1173,7 +1180,8 @@ export default function OrdersPage() {
                                         {/* NUEVA TARJETA COMPACTA DE RESERVA */}
                                         {/* ================================= */}
 
-                                        <td className="min-w-[260px] px-5 py-3">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4 xl:min-w-[260px] ">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Reserva</span>
 
                                             {hasReservationControls ? (
 
@@ -1198,7 +1206,7 @@ export default function OrdersPage() {
                                                                 order.id
                                                             )
                                                         }
-                                                        className="flex w-full items-center justify-between gap-3 px-4 py-3 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black"
+                                                        className="flex w-full items-center justify-between gap-2 px-3 py-3 text-left transition-colors hover:bg-gray-50 focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-inset focus-visible:ring-black"
                                                     >
 
                                                         <div className="min-w-0">
@@ -1303,7 +1311,7 @@ export default function OrdersPage() {
 
                                                         <div className="min-h-0 overflow-hidden">
 
-                                                            <div className="space-y-4 border-t border-gray-100 p-4">
+                                                            <div className="space-y-4 border-t border-gray-100 p-3 sm:p-4">
 
                                                                 {/* FECHA DE VENCIMIENTO */}
 
@@ -1335,7 +1343,7 @@ export default function OrdersPage() {
 
                                                                     <div>
 
-                                                                        <div className="flex items-center justify-between gap-2">
+                                                                        <div className="flex flex-wrap items-center justify-between gap-2">
 
                                                                             <span className="text-xs text-gray-500">
 
@@ -1445,7 +1453,7 @@ export default function OrdersPage() {
 
                                                                         {/* SELECTOR DE MINUTOS */}
 
-                                                                        <div className="grid grid-cols-3 gap-1.5">
+                                                                        <div className="grid grid-cols-3 gap-1">
 
                                                                             {EXTENSION_OPTIONS.map(
                                                                                 (minutes) => (
@@ -1468,7 +1476,7 @@ export default function OrdersPage() {
                                                                                                 })
                                                                                             )
                                                                                         }
-                                                                                        className={`rounded-lg border px-2 py-2 text-xs font-semibold transition disabled:opacity-50 ${
+                                                                                        className={`min-h-[44px] rounded-lg border px-1 py-2 text-xs font-semibold transition disabled:opacity-50 ${
                                                                                             selectedMinutes === minutes
                                                                                                 ? "border-black bg-black text-white"
                                                                                                 : "border-gray-200 bg-white text-gray-700 hover:bg-gray-100"
@@ -1486,7 +1494,7 @@ export default function OrdersPage() {
 
                                                                         {/* NUEVO TIEMPO */}
 
-                                                                        <div className="flex items-center justify-between gap-2">
+                                                                        <div className="flex flex-wrap items-center justify-between gap-2">
 
                                                                             <span className="text-xs text-gray-500">
 
@@ -1540,7 +1548,7 @@ export default function OrdersPage() {
                                                                                     selectedMinutes
                                                                                 )
                                                                             }
-                                                                            className="w-full rounded-lg border border-gray-900 bg-white px-3 py-2.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
+                                                                            className="min-h-[44px] w-full rounded-lg border border-gray-900 bg-white px-3 py-2.5 text-xs font-semibold text-gray-900 transition hover:bg-gray-100 disabled:cursor-not-allowed disabled:opacity-50"
                                                                         >
 
                                                                             {isUpdating
@@ -1578,7 +1586,7 @@ export default function OrdersPage() {
                                                                                         "START_REVIEW"
                                                                                     )
                                                                                 }
-                                                                                className="w-full rounded-lg bg-black px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50"
+                                                                                className="min-h-[44px] w-full rounded-lg bg-black px-3 py-2.5 text-xs font-semibold text-white transition hover:bg-gray-800 disabled:opacity-50"
                                                                             >
 
                                                                                 {isUpdating
@@ -1605,7 +1613,7 @@ export default function OrdersPage() {
                                                                                         "END_REVIEW"
                                                                                     )
                                                                                 }
-                                                                                className="w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
+                                                                                className="min-h-[44px] w-full rounded-lg border border-amber-300 bg-amber-50 px-3 py-2.5 text-xs font-semibold text-amber-800 transition hover:bg-amber-100 disabled:opacity-50"
                                                                             >
 
                                                                                 {isUpdating
@@ -1682,7 +1690,8 @@ export default function OrdersPage() {
 
                                         {/* FECHA DE CREACIÓN */}
 
-                                        <td className="whitespace-nowrap px-5 py-4 text-sm text-gray-500">
+                                        <td role="cell" className="block min-w-0 border-b border-gray-100 py-3 [overflow-wrap:anywhere] xl:table-cell xl:border-0 xl:px-5 xl:py-4   text-sm text-gray-500">
+                                            <span className="mb-1 block text-xs font-medium text-gray-500 xl:hidden">Fecha de creación</span>
 
                                             {formatDate(
                                                 order.createdAt
