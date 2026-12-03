@@ -1,84 +1,86 @@
+import { RefObject } from "react";
 import { useRouter } from "next/router";
-import { FaSignOutAlt } from "react-icons/fa";
+import { FaBars, FaSignOutAlt } from "react-icons/fa";
 
+// ==========================================
+// PROPIEDADES DE LA BARRA SUPERIOR
+// ==========================================
 
-export default function AdminNavbar(){
+interface AdminNavbarProps {
+    menuOpen: boolean;
+    onOpenMenu: () => void;
+    menuButtonRef: RefObject<HTMLButtonElement | null>;
+}
+
+export default function AdminNavbar({
+    menuOpen,
+    onOpenMenu,
+    menuButtonRef,
+}: AdminNavbarProps) {
 
     const router = useRouter();
 
+    // Conservamos el cierre de sesión JWT.
     const logout = () => {
-
-        //Eliminar token almacenado
         localStorage.removeItem("token");
-
-        //Redirigir a login
-        router.push("/login");
+        void router.push("/login");
     };
 
+    // ==========================================
+    // INTERFAZ RESPONSIVE
+    // ==========================================
+
     return (
+        <header className="flex min-h-16 items-center justify-between gap-2 border-b border-gray-200 bg-white px-3 py-3 sm:px-5 lg:min-h-24 lg:px-10">
 
-            <header className="h-24 bg-white border-b border-gray-200 px-10 flex items-center justify-between">
+            {/* Menú hamburguesa e información del panel. */}
+            <div className="flex min-w-0 flex-1 items-center gap-2 sm:gap-3">
+                <button
+                    ref={menuButtonRef}
+                    type="button"
+                    onClick={onOpenMenu}
+                    aria-label="Abrir menú administrativo"
+                    aria-expanded={menuOpen}
+                    aria-controls="admin-mobile-menu"
+                    aria-haspopup="dialog"
+                    className="flex h-11 w-11 shrink-0 items-center justify-center rounded-xl border border-gray-200 lg:hidden"
+                >
+                    <FaBars aria-hidden="true" />
+                </button>
 
-                {/*informacion del panel*/}
-
-                <div>
-
-                    <h1 className= "text-3-l font-semibold text-gray-900">
-                        Panel de administracion
+                <div className="min-w-0">
+                    <h1 className="text-sm font-semibold text-gray-900 sm:text-xl xl:text-3xl">
+                        Panel de administración
                     </h1>
-
-                    <p className= "text-gray-500 mt-1">
+                    <p className="mt-1 hidden text-sm text-gray-500 sm:block">
                         Gestiona productos, pedidos y ventas
                     </p>
-
                 </div>
+            </div>
 
-                {/*Acciones rapidas*/}  
-
-                <div className="flex items-center gap-6">
-
-                    {/*estado del sistema*/}
-
-                    <div className="flex intems-center gap-2 bg-green-50 px-4 py-2 rounded-full">
-
-                        <div
-                            className="w-3 h-3 bg-green-500 rounded-full"
-                        />
-
-                        <span className="text-sm text-green-700 font-medium">
-
-                            Sistema Online
-
-                        </span>
-
-                    </div>
-
-                    {/*Fecha*/}
-
-                    <span className="text-gray-500 text-sm">
-
-                        {new Date().toLocaleDateString("es-CO")}
-
+            {/* Acciones rápidas: elementos secundarios en pantallas amplias. */}
+            <div className="flex shrink-0 items-center gap-2 xl:gap-6">
+                <div className="hidden items-center gap-2 rounded-full bg-green-50 px-4 py-2 2xl:flex">
+                    <div className="h-3 w-3 rounded-full bg-green-500" />
+                    <span className="text-sm font-medium text-green-700">
+                        Sistema Online
                     </span>
-
-                    {/*Boton para cerrar cesion*/}
-
-                    <button 
-
-                        onClick={logout}
-                    
-                        className=" flex items-center gap-2 px-5 py-2 rounded-x1 boder border-gray-300 hover-bg-black
-                                    hover:text-white transition-all"
-                    >
-
-                        <FaSignOutAlt/>
-
-                        Salir
-
-                    </button>
-
                 </div>
 
-            </header>
+                <span className="hidden text-sm text-gray-500 xl:block">
+                    {new Date().toLocaleDateString("es-CO")}
+                </span>
+
+                <button
+                    type="button"
+                    onClick={logout}
+                    aria-label="Cerrar sesión"
+                    className="flex min-h-11 items-center justify-center gap-2 rounded-xl border border-gray-300 px-3 py-2 transition-colors hover:bg-black hover:text-white sm:px-5"
+                >
+                    <FaSignOutAlt aria-hidden="true" />
+                    <span className="hidden sm:inline">Salir</span>
+                </button>
+            </div>
+        </header>
     );
 }
