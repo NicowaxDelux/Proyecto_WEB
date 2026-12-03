@@ -172,7 +172,7 @@ export default function CreateProduct() {
   // ==========================================
   return (
     <AdminLayout>
-      <div className="mb-10">
+      <div className="mb-6 sm:mb-10">
         <button
           type="button"
           onClick={() => router.push("/adminPage/products")}
@@ -181,7 +181,7 @@ export default function CreateProduct() {
           ← Volver a productos
         </button>
 
-        <h1 className="mb-4 mt-5 text-4xl font-semibold">
+        <h1 className="mb-4 mt-5 text-2xl font-semibold sm:text-4xl">
           Nuevo producto
         </h1>
 
@@ -192,7 +192,7 @@ export default function CreateProduct() {
 
       <form
         onSubmit={handleSubmit}
-        className="max-w-4xl rounded-2xl border bg-white p-8"
+        className="w-full min-w-0 max-w-4xl rounded-2xl border bg-white p-3 sm:p-6 lg:p-8"
       >
         {/* NOMBRE */}
         <div className="mb-6">
@@ -205,7 +205,7 @@ export default function CreateProduct() {
             value={name}
             onChange={(e) => setName(e.target.value)}
             placeholder="Ej. Camiseta oversize"
-            className="w-full rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
+            className="w-full min-w-0 rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
             required
           />
         </div>
@@ -221,7 +221,7 @@ export default function CreateProduct() {
             onChange={(e) => setDescription(e.target.value)}
             placeholder="Describe el producto"
             rows={5}
-            className="w-full rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
+            className="w-full min-w-0 rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
           />
         </div>
 
@@ -238,7 +238,7 @@ export default function CreateProduct() {
             value={price}
             onChange={(e) => setPrice(e.target.value)}
             placeholder="80000"
-            className="w-full rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
+            className="w-full min-w-0 rounded-xl border p-3 outline-none focus:ring-2 focus:ring-black"
             required
           />
         </div>
@@ -246,7 +246,7 @@ export default function CreateProduct() {
         {/* =====================================
             CLASIFICACIÓN DEL PRODUCTO
         ====================================== */}
-        <section className="mb-6 rounded-xl border bg-gray-50 p-5">
+        <section className="mb-6 rounded-xl border bg-gray-50 p-3 sm:p-5">
           <div className="mb-4">
             <h2 className="text-lg font-semibold">
               Clasificación del producto
@@ -272,7 +272,7 @@ export default function CreateProduct() {
                 id="gender"
                 value={gender}
                 onChange={(e) => setGender(e.target.value)}
-                className="w-full rounded-xl border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
+                className="w-full min-w-0 rounded-xl border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
                 required
               >
                 <option value="HOMBRE">Hombre</option>
@@ -296,7 +296,7 @@ export default function CreateProduct() {
                 id="category"
                 value={category}
                 onChange={(e) => setCategory(e.target.value)}
-                className="w-full rounded-xl border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
+                className="w-full min-w-0 rounded-xl border bg-white p-3 outline-none focus:ring-2 focus:ring-black"
                 required
               >
                 <option value="CAMISETAS">Camisetas</option>
@@ -313,7 +313,7 @@ export default function CreateProduct() {
         {/* =====================================
             TALLAS
         ====================================== */}
-        <section className="mb-6 rounded-xl border p-5">
+        <section className="mb-6 rounded-xl border p-3 sm:p-5">
           <h2 className="mb-3 text-lg font-semibold">
             Tallas
           </h2>
@@ -326,7 +326,7 @@ export default function CreateProduct() {
             </p>
           )}
 
-          <div className="mb-4 flex gap-2">
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row">
             <input
               value={sizeInput}
               onChange={(e) => setSizeInput(e.target.value)}
@@ -356,7 +356,7 @@ export default function CreateProduct() {
                   () => setSizeInput("")
                 )
               }
-              className="rounded-xl bg-black px-4 text-white"
+              className="min-h-[44px] rounded-xl bg-black px-4 text-white"
             >
               Añadir
             </button>
@@ -366,7 +366,7 @@ export default function CreateProduct() {
             {sizes.map((size) => (
               <span
                 key={size}
-                className="flex items-center gap-2 rounded-lg border px-3 py-2"
+                className="flex max-w-full items-center gap-2 rounded-lg border px-3 py-2 [overflow-wrap:anywhere]"
               >
                 {size}
 
@@ -374,7 +374,7 @@ export default function CreateProduct() {
                   type="button"
                   aria-label={`Eliminar talla ${size}`}
                   onClick={() => removeOption(size, sizes, setSizes)}
-                  className="text-gray-500 hover:text-red-600"
+                  className="min-h-[44px] min-w-[44px] shrink-0 text-gray-500 hover:text-red-600"
                 >
                   ×
                 </button>
@@ -386,12 +386,12 @@ export default function CreateProduct() {
         {/* =====================================
             COLORES
         ====================================== */}
-        <section className="mb-6 rounded-xl border p-5">
+        <section className="mb-6 rounded-xl border p-3 sm:p-5">
           <h2 className="mb-3 text-lg font-semibold">
             Colores
           </h2>
 
-          <div className="mb-4 flex gap-2">
+          <div className="mb-4 flex flex-col gap-2 sm:flex-row">
             <input
               value={colorInput}
               onChange={(e) => setColorInput(e.target.value)}
@@ -421,7 +421,7 @@ export default function CreateProduct() {
                   () => setColorInput("")
                 )
               }
-              className="rounded-xl bg-black px-4 text-white"
+              className="min-h-[44px] rounded-xl bg-black px-4 text-white"
             >
               Añadir
             </button>
@@ -431,7 +431,7 @@ export default function CreateProduct() {
             {colors.map((color) => (
               <span
                 key={color}
-                className="flex items-center gap-2 rounded-lg border px-3 py-2"
+                className="flex max-w-full items-center gap-2 rounded-lg border px-3 py-2 [overflow-wrap:anywhere]"
               >
                 {color}
 
@@ -442,7 +442,7 @@ export default function CreateProduct() {
                     removeOption(color, colors, setColors);
                     setImages(current => filterGallery(current, colors.filter(c => c !== color)));
                   }}
-                  className="text-gray-500 hover:text-red-600"
+                  className="min-h-[44px] min-w-[44px] shrink-0 text-gray-500 hover:text-red-600"
                 >
                   ×
                 </button>
@@ -480,7 +480,7 @@ export default function CreateProduct() {
             }}
           >
             {({ open }) => (
-              <div className="rounded-xl border border-dashed border-gray-300 p-6 text-center hover:border-black">
+              <div className="rounded-xl border border-dashed border-gray-300 p-3 text-center sm:p-6 hover:border-black">
                 {!imageUrl ? (
                   <button
                     type="button"
@@ -504,7 +504,7 @@ export default function CreateProduct() {
                     <img
                       src={imageUrl}
                       alt="Vista previa del producto"
-                      className="mx-auto max-h-80 rounded-xl object-contain"
+                      className="mx-auto max-h-80 max-w-full min-w-0 rounded-xl object-contain"
                     />
 
                     <button
@@ -528,7 +528,7 @@ export default function CreateProduct() {
         <button
           type="submit"
           disabled={loading}
-          className="w-full rounded-xl bg-black py-4 font-medium text-white transition hover:bg-gray-800 disabled:opacity-50"
+          className="w-full min-w-0 rounded-xl bg-black py-4 font-medium text-white transition hover:bg-gray-800 disabled:opacity-50"
         >
           {loading ? "Creando producto..." : "Crear producto"}
         </button>
