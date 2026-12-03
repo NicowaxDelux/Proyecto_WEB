@@ -27,7 +27,7 @@ export default function ProductImagesUpload({ colors, images, onChange, disabled
   const visibleImages = filterGallery(images, colors);
 
   return (
-    <section className="mb-6 space-y-4 rounded-xl border border-[#E8E1D6] bg-white p-5">
+    <section className="mb-6 space-y-4 rounded-xl border border-[#E8E1D6] bg-white p-3 sm:p-5">
       <div>
         <h3 className="text-lg font-semibold">Fotografías por color</h3>
         <p className="mt-1 text-sm text-gray-500">Sube fotos reales de cada color. Son opcionales y se guardan al guardar el producto.</p>
@@ -37,12 +37,12 @@ export default function ProductImagesUpload({ colors, images, onChange, disabled
       {groups.map(color => {
         const matches = images.map((image, index) => ({ image, index })).filter(({ image }) => color === null ? !image.color : !!image.color && colorKey(image.color) === colorKey(color));
         return (
-          <div key={color === null ? "general" : `color-${colorKey(color)}`} className="rounded-xl border bg-gray-50 p-4">
-            <h4 className="mb-3 font-medium">{color ?? "Fotografías generales"}</h4>
+          <div key={color === null ? "general" : `color-${colorKey(color)}`} className="rounded-xl border bg-gray-50 p-3 sm:p-4">
+            <h4 className="mb-3 font-medium [overflow-wrap:anywhere]">{color ?? "Fotografías generales"}</h4>
             {matches.map(({ image, index }) => (
-              <div key={`${image.imageUrl}-${index}`} className="mb-3 flex flex-wrap items-center gap-3">
+              <div key={`${image.imageUrl}-${index}`} className="mb-3 flex flex-col items-start gap-3 sm:flex-row sm:items-center">
                 <img src={image.imageUrl} alt={`Fotografía ${color ?? "general"}`} className="h-24 w-24 rounded-lg bg-white object-contain" />
-                <button type="button" disabled={disabled} onClick={() => onChange(current => current.filter((_, i) => i !== index))} className="rounded-lg border border-red-200 px-3 py-2 text-sm text-red-600 disabled:opacity-50">Quitar fotografía</button>
+                <button type="button" disabled={disabled} onClick={() => onChange(current => current.filter((_, i) => i !== index))} className="min-h-[44px] w-full rounded-lg border border-red-200 px-3 py-2 sm:w-auto text-sm text-red-600 disabled:opacity-50">Quitar fotografía</button>
               </div>
             ))}
             {color !== null && (
@@ -58,7 +58,7 @@ export default function ProductImagesUpload({ colors, images, onChange, disabled
                 });
                 toast.success("Fotografía recibida. Recuerda guardar el producto.");
               }}>
-                {({ open }) => <button type="button" disabled={disabled || (!matches.length && images.length >= 50)} onClick={() => open()} className="rounded-lg border border-black bg-white px-4 py-2 text-sm hover:bg-black hover:text-white disabled:opacity-50">{matches.length ? "Cambiar fotografía principal del color" : "Subir fotografía"}</button>}
+                {({ open }) => <button type="button" disabled={disabled || (!matches.length && images.length >= 50)} onClick={() => open()} className="min-h-[44px] w-full rounded-lg border border-black bg-white px-4 py-2 sm:w-auto text-sm hover:bg-black hover:text-white disabled:opacity-50">{matches.length ? "Cambiar fotografía principal del color" : "Subir fotografía"}</button>}
               </CldUploadWidget>
             )}
           </div>
