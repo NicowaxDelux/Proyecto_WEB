@@ -273,6 +273,8 @@ export default function CreateProduct() {
               >
                 <option value="HOMBRE">Hombre</option>
                 <option value="MUJER">Mujer</option>
+                {/* Público infantil: utiliza el mismo campo gender. */}
+                <option value="NIÑOS">Niños</option>
                 <option value="UNISEX">Unisex</option>
               </select>
             </div>
@@ -312,6 +314,14 @@ export default function CreateProduct() {
             Tallas
           </h2>
 
+          {/* Las tallas se conservan al cambiar de público. */}
+          {gender === "NIÑOS" && (
+            <p className="mb-3 text-sm text-gray-500">
+              Quita las tallas que no correspondan y agrega las tallas
+              infantiles indicadas por tu proveedor.
+            </p>
+          )}
+
           <div className="mb-4 flex gap-2">
             <input
               value={sizeInput}
@@ -328,7 +338,7 @@ export default function CreateProduct() {
                   );
                 }
               }}
-              placeholder="Ej. XXL, 28, 30, Única"
+              placeholder={gender === "NIÑOS" ? "Ej. 2, 4, 6, 8, 10" : "Ej. XXL, 28, 30, Única"}
               className="min-w-0 flex-1 rounded-xl border p-3"
             />
 
