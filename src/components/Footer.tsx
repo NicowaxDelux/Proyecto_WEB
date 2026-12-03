@@ -1,8 +1,10 @@
 import { useEffect, useState } from "react";
 import Link from "next/link";
+import { FiMail, FiTruck, FiRefreshCcw, FiInstagram, FiFacebook } from "react-icons/fi";
+import { FaWhatsapp } from "react-icons/fa";
 
 // ==========================================
-// INFORMACIÓN PÚBLICA DE MARTHA STORE
+// INFORMACIÓN PÚBLICA DE MARTHA
 // ==========================================
 
 type FooterSettings = {
@@ -18,7 +20,7 @@ type FooterSettings = {
 };
 
 const initialSettings: FooterSettings = {
-    storeName: "Martha Store",
+    storeName: "MARTHA",
     logoUrl: null,
     description: null,
     contactEmail: null,
@@ -38,6 +40,9 @@ export default function Footer() {
     const [settings, setSettings] =
         useState<FooterSettings>(initialSettings);
 
+    // Si el logo no carga, mostramos el nombre de la tienda.
+    const [logoError, setLogoError] = useState(false);
+
     const [activePolicy, setActivePolicy] =
         useState<"shipping" | "returns" | null>(null);
 
@@ -53,7 +58,7 @@ export default function Footer() {
 
             try {
 
-                const res = await fetch("/api/store/settings");
+                const res = await fetch("/api/store/settings", { cache: "no-store" });
 
                 if (!res.ok) {
                     throw new Error(
@@ -64,8 +69,9 @@ export default function Footer() {
                 const data = await res.json();
 
                 if (!cancelled) {
+                    setLogoError(false);
                     setSettings({
-                        storeName: data.storeName || "Martha Store",
+                        storeName: data.storeName || "MARTHA",
                         logoUrl: data.logoUrl || null,
                         description: data.description || null,
                         contactEmail: data.contactEmail || null,
@@ -99,8 +105,9 @@ export default function Footer() {
     // PREPARAR ENLACE DE WHATSAPP
     // ==========================================
 
-    const whatsappNumber = (settings.whatsapp || "")
-        .replace(/\D/g, "");
+    const digits = (settings.whatsapp || "").replace(/\D/g, "");
+    // Los números locales colombianos requieren el prefijo 57.
+    const whatsappNumber = digits.length === 10 ? `57${digits}` : digits;
 
     const whatsappUrl = whatsappNumber
         ? `https://wa.me/${whatsappNumber}`
@@ -111,11 +118,11 @@ export default function Footer() {
     // ==========================================
 
     return (
-        <footer className="bg-[#090909] text-white">
+        <footer className="bg-[#111111] text-white">
 
             <div className="mx-auto max-w-7xl px-6 pb-8 pt-16 md:px-12">
 
-                <div className="grid gap-12 md:grid-cols-3">
+                <div className="grid gap-10 md:grid-cols-3">
 
                     {/* ==================================
                         IDENTIDAD DE LA TIENDA
@@ -123,34 +130,28 @@ export default function Footer() {
 
                     <div>
 
-                        <Link
-                            href="/"
-                            className="flex items-center gap-4"
-                        >
-
-                            {settings.logoUrl && (
+                        {/* Misma identidad monocromática del Navbar. */}
+                        <Link href="/" aria-label={`Inicio de ${settings.storeName}`} className="inline-flex max-w-full flex-col items-start">
+                            {settings.logoUrl && !logoError ? (
                                 <img
                                     src={settings.logoUrl}
-                                    alt={`Logo de ${settings.storeName}`}
-                                    className="h-14 w-14 object-contain"
+                                    alt={settings.storeName}
+                                    onError={() => setLogoError(true)}
+                                    className="h-12 w-auto max-w-[210px] object-contain brightness-0 invert"
                                 />
-                            )}
-
-                            <div>
-                                <h2 className="text-xl font-semibold uppercase tracking-[0.2em]">
+                            ) : (
+                                <span className="break-words font-serif text-3xl uppercase tracking-[0.22em]">
                                     {settings.storeName}
-                                </h2>
-
-                                <p className="mt-1 text-[10px] uppercase tracking-[0.35em] text-gray-400">
-                                    Fashion & Style
-                                </p>
-                            </div>
-
+                                </span>
+                            )}
+                            <span className="mt-2 text-[10px] uppercase tracking-[0.25em] text-[#E8E1D6]">
+                                Estilo sin límites
+                            </span>
                         </Link>
 
-                        <p className="mt-6 max-w-sm text-sm leading-7 text-gray-400">
+                        <p className="mt-6 max-w-sm text-sm leading-7 text-gray-300">
                             {settings.description ||
-                                "Moda con identidad, calidad y estilo. Viste tu mejor versión."}
+                                "Moda para cada estilo, cada momento y cada generación."}
                         </p>
 
                     </div>
@@ -165,33 +166,34 @@ export default function Footer() {
                             Atención al cliente
                         </h3>
 
-                        <div className="flex flex-col items-start gap-4 text-sm text-gray-400">
+                        <div className="flex flex-col items-start gap-4 text-sm text-gray-300">
 
                             {whatsappUrl && (
                                 <a
                                     href={whatsappUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="transition hover:text-white"
+                                    className="inline-flex items-center gap-2 break-all transition hover:text-[#E8E1D6]"
                                 >
+                                    <FaWhatsapp aria-hidden="true" size={18} />
                                     WhatsApp
                                 </a>
                             )}
 
                             {settings.contactEmail && (
-                                <p
-                                    className="transition hover:text-white"
-                                >
+                                <a href={`mailto:${settings.contactEmail}`} className="inline-flex items-center gap-2 break-all hover:text-[#E8E1D6]">
+                                    <FiMail aria-hidden="true" className="shrink-0" />
                                     {settings.contactEmail}
-                                </p>
+                                </a>
                             )}
 
                             {settings.shippingInfo && (
                                 <button
                                     type="button"
                                     onClick={() => setActivePolicy("shipping")}
-                                    className="text-left transition hover:text-white"
+                                    className="inline-flex items-center gap-2 text-left transition hover:text-[#E8E1D6]"
                                 >
+                                    <FiTruck aria-hidden="true" size={18} />
                                     Información de envíos
                                 </button>
                             )}
@@ -200,8 +202,9 @@ export default function Footer() {
                                 <button
                                     type="button"
                                     onClick={() => setActivePolicy("returns")}
-                                    className="text-left transition hover:text-white"
+                                    className="inline-flex items-center gap-2 text-left transition hover:text-[#E8E1D6]"
                                 >
+                                    <FiRefreshCcw aria-hidden="true" size={18} />
                                     Cambios y devoluciones
                                 </button>
                             )}
@@ -220,15 +223,16 @@ export default function Footer() {
                             Síguenos
                         </h3>
 
-                        <div className="flex flex-col items-start gap-4 text-sm text-gray-400">
+                        <div className="flex flex-col items-start gap-4 text-sm text-gray-300">
 
                             {settings.instagramUrl && (
                                 <a
                                     href={settings.instagramUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="transition hover:text-white"
+                                    className="inline-flex items-center gap-2 break-all transition hover:text-[#E8E1D6]"
                                 >
+                                    <FiInstagram aria-hidden="true" size={18} />
                                     Instagram
                                 </a>
                             )}
@@ -238,15 +242,16 @@ export default function Footer() {
                                     href={settings.facebookUrl}
                                     target="_blank"
                                     rel="noopener noreferrer"
-                                    className="transition hover:text-white"
+                                    className="inline-flex items-center gap-2 break-all transition hover:text-[#E8E1D6]"
                                 >
+                                    <FiFacebook aria-hidden="true" size={18} />
                                     Facebook
                                 </a>
                             )}
 
                             {!settings.instagramUrl &&
                                 !settings.facebookUrl && (
-                                    <p className="text-xs text-gray-500">
+                                    <p className="text-xs text-gray-400">
                                         Próximamente
                                     </p>
                                 )}
@@ -261,9 +266,15 @@ export default function Footer() {
                     COPYRIGHT
                 ================================== */}
 
-                <div className="mt-16 border-t border-white/20 pt-6 text-center">
+                <div className="mt-12 border-t border-white/20 pt-6 text-center">
+                    {/* Información comercial confirmada para MARTHA. */}
+                    {settings.shippingInfo && (
+                        <button type="button" onClick={() => setActivePolicy("shipping")} className="mb-4 inline-flex items-center gap-2 text-sm text-[#E8E1D6] hover:underline">
+                            <FiTruck aria-hidden="true" /> Envíos a toda Colombia
+                        </button>
+                    )}
 
-                    <p className="text-xs tracking-wide text-gray-500">
+                    <p className="text-xs tracking-wide text-gray-400">
                         © {new Date().getFullYear()} {settings.storeName}.
                         Todos los derechos reservados.
                     </p>
@@ -306,7 +317,7 @@ export default function Footer() {
                                 type="button"
                                 onClick={() => setActivePolicy(null)}
                                 aria-label="Cerrar ventana"
-                                className="text-2xl text-gray-500 hover:text-black"
+                                className="text-2xl text-gray-400 hover:text-black"
                             >
                                 ×
                             </button>
