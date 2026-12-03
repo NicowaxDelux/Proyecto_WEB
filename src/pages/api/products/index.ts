@@ -8,28 +8,37 @@ export default async function handler(
   // Esta ruta pública solo permite consultar productos.
   if (req.method !== "GET") {
     res.setHeader("Allow", ["GET"]);
-    return res.status(405).json({ error: "Método no permitido" });
+
+    return res.status(405).json({
+      error: "Método no permitido",
+    });
   }
 
   try {
-    // Obtener productos junto con sus variantes de talla y color.
+    // Obtener productos, variantes y fotografías.
     const products = await prisma.product.findMany({
       orderBy: {
         createdAt: "desc",
       },
+
       include: {
         variants: {
           orderBy: [
             { size: "asc" },
             { color: "asc" },
           ],
-          // Incluimos también las variantes agotadas.
-          // Así la tienda puede mostrarlas deshabilitadas.
+        },
+
+        // NUEVO: imágenes ordenadas para el carrusel.
+        images: {
+          orderBy: [
+            { position: "asc" },
+            { id: "asc" },
+          ],
         },
       },
     });
 
-    // Se devuelve un arreglo de productos, ahora con variants.
     return res.status(200).json(products);
   } catch (error) {
     console.error("Error obteniendo productos:", error);
