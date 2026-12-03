@@ -1,7 +1,7 @@
 import { useEffect, useMemo, useState } from "react";
 import Navbar from "../components/Navbar";
 import Hero from "../components/Hero";
-import ProductCard from "../components/ProductCard";
+import ProductCard, { type ProductImage } from "../components/ProductCard";
 import toast from "react-hot-toast";
 import { useCart } from "../context/CartContext";
 import Footer from "../components/Footer";
@@ -23,6 +23,8 @@ type Product = {
   gender?: string | null;
   category?: string | null;
   variants: ProductVariant[];
+  // Galería opcional para mantener compatibilidad con productos anteriores.
+  images?: ProductImage[];
 };
 
 // Opciones visibles de público. Los valores coinciden con las APIs.
