@@ -25,7 +25,11 @@ type StoreIdentity = {
 // COMPONENTE PRINCIPAL
 // ==========================================
 
-export default function AdminSidebar() {
+interface AdminSidebarProps {
+    onNavigate?: () => void;
+}
+
+export default function AdminSidebar({ onNavigate }: AdminSidebarProps) {
 
     const router = useRouter();
 
@@ -168,6 +172,7 @@ export default function AdminSidebar() {
 
         // Conservamos nuestro sistema JWT.
         localStorage.removeItem("token");
+        onNavigate?.();
 
         // Redirigimos al inicio de sesión.
         void router.push("/login");
@@ -181,7 +186,7 @@ export default function AdminSidebar() {
 
         <aside
             className="
-                flex min-h-screen w-72 shrink-0
+                flex min-h-full w-full shrink-0
                 flex-col border-r border-[#E8E1D6]
                 bg-white shadow-sm
             "
@@ -202,6 +207,7 @@ export default function AdminSidebar() {
 
                 <Link
                     href="/adminPage"
+                    onClick={onNavigate}
                     className="flex flex-col items-center"
                 >
 
@@ -223,7 +229,7 @@ export default function AdminSidebar() {
                         // no existe o presenta errores.
                         <span
                             className="
-                                font-serif text-4xl uppercase
+                                break-all text-center font-serif text-3xl uppercase lg:text-4xl
                                 tracking-[0.20em] text-[#111111]
                             "
                         >
@@ -276,6 +282,7 @@ export default function AdminSidebar() {
                         <Link
                             key={item.href}
                             href={item.href}
+                            onClick={onNavigate}
                             aria-current={
                                 active ? "page" : undefined
                             }
