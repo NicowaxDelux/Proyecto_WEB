@@ -4,8 +4,18 @@ import { prisma } from "../../../../lib/prisma";
 import { verifyToken } from "../../../../middleware/auth";
 import { isAdmin } from "../../../../middleware/isAdmin";
 
-// Opciones permitidas para clasificar los productos.
-const VALID_GENDERS = ["HOMBRE", "MUJER","NIÑOS", "UNISEX"];
+// NUEVO: validación de imágenes.
+import {
+  validateProductImages,
+  type ProductImageInput,
+} from "../../../../lib/productImages";
+
+const VALID_GENDERS = [
+  "HOMBRE",
+  "MUJER",
+  "NIÑOS",
+  "UNISEX",
+];
 
 const VALID_CATEGORIES = [
   "CAMISETAS",
@@ -29,14 +39,14 @@ export default async function handler(
     });
   }
 
-  // Verificamos autenticación y permisos de administrador.
+  // Verificamos autenticación y permisos.
   const auth = verifyToken(req, res);
   if (auth !== true) return;
 
   const admin = isAdmin(req, res);
   if (admin !== true) return;
 
-  // Obtenemos y validamos el ID del producto.
+  // Validamos el ID del producto.
   const rawId = req.query.id;
 
   const productId = Number(
@@ -53,8 +63,11 @@ export default async function handler(
     // ==========================================
     // ELIMINAR PRODUCTO
     // ==========================================
+
     if (req.method === "DELETE") {
       try {
+        // Las imágenes relacionadas se eliminan
+        // automáticamente de MySQL mediante onDelete: Cascade.
         await prisma.product.delete({
           where: { id: productId },
         });
@@ -83,6 +96,7 @@ export default async function handler(
     // ==========================================
     // DATOS RECIBIDOS DEL FORMULARIO
     // ==========================================
+
     const {
       name,
       description,
@@ -91,6 +105,9 @@ export default async function handler(
       gender,
       category,
       variants,
+
+      // NUEVO: galería de imágenes.
+      images,
     } = req.body ?? {};
 
     // Validamos nombre y precio.
@@ -119,7 +136,7 @@ export default async function handler(
       });
     }
 
-    // Validamos imagen.
+    // Validamos la imagen principal.
     if (
       imageUrl !== undefined &&
       imageUrl !== null &&
@@ -130,7 +147,7 @@ export default async function handler(
       });
     }
 
-    // Validamos público y categoría.
+    // Validamos clasificación.
     if (!VALID_GENDERS.includes(gender)) {
       return res.status(400).json({
         message: "Selecciona un público válido",
@@ -143,14 +160,14 @@ export default async function handler(
       });
     }
 
-    // Validamos que las variantes sean una lista.
+    // Validamos la lista de variantes.
     if (variants !== undefined && !Array.isArray(variants)) {
       return res.status(400).json({
         message: "La lista de variantes no es válida",
       });
     }
 
-    // Buscamos el producto y sus variantes actuales.
+    // Buscamos el producto actual.
     const currentProduct = await prisma.product.findUnique({
       where: { id: productId },
       include: { variants: true },
@@ -165,6 +182,7 @@ export default async function handler(
     // ==========================================
     // VALIDACIÓN DE VARIANTES
     // ==========================================
+
     const normalizedVariants: Array<{
       id?: number;
       size: string;
@@ -176,6 +194,13 @@ export default async function handler(
     const ids = new Set<number>();
 
     for (const item of variants ?? []) {
+      // Evitamos elementos nulos o estructuras inválidas.
+      if (!item || typeof item !== "object") {
+        return res.status(400).json({
+          message: "Una variante no es válida.",
+        });
+      }
+
       const size =
         typeof item.size === "string" ? item.size.trim() : "";
 
@@ -229,7 +254,8 @@ export default async function handler(
       });
     }
 
-    // Comprobamos que todos los IDs existentes pertenezcan al producto.
+    // Comprobamos que las variantes existentes
+    // pertenezcan al producto que estamos editando.
     const existingIds = normalizedVariants
       .filter((item) => item.id !== undefined)
       .map((item) => item.id as number);
@@ -240,6 +266,7 @@ export default async function handler(
           productId,
           id: { in: existingIds },
         },
+
         select: {
           id: true,
           size: true,
@@ -253,7 +280,7 @@ export default async function handler(
         });
       }
 
-      // No permitimos cambiar la identidad de una variante existente.
+      // Conservamos la identidad de cada variante.
       for (const item of normalizedVariants) {
         if (item.id === undefined) continue;
 
@@ -274,21 +301,49 @@ export default async function handler(
       }
     }
 
-    // Calculamos el stock total a partir de las variantes.
-    const totalStock =
-      variants !== undefined
-        ? normalizedVariants.reduce(
-            (total, item) => total + item.stock,
-            0
-          )
-        : currentProduct.stock;
+    // ==========================================
+    // NUEVO: VALIDACIÓN DE IMÁGENES
+    // ==========================================
+
+    // Incluimos los colores existentes y los nuevos.
+    // Las variantes anteriores no se eliminan en esta API.
+    const allowedColors = Array.from(
+      new Set([
+        ...currentProduct.variants.map(
+          (variant) => variant.color
+        ),
+        ...normalizedVariants.map(
+          (variant) => variant.color
+        ),
+      ])
+    );
+
+    // undefined significa conservar la galería actual.
+    let normalizedImages: ProductImageInput[] | undefined;
+
+    if (images !== undefined) {
+      const imageValidation = validateProductImages(
+        images,
+        allowedColors
+      );
+
+      if (imageValidation.ok === false) {
+        return res.status(400).json({
+          message: imageValidation.message,
+        });
+      }
+
+      normalizedImages = imageValidation.images;
+    }
 
     // ==========================================
     // ACTUALIZAR PRODUCTO Y VARIANTES
     // ==========================================
-    await prisma.$transaction(async (tx) => {
+
+    const updatedProduct = await prisma.$transaction(async (tx) => {
       await tx.product.update({
         where: { id: productId },
+
         data: {
           name: name.trim(),
 
@@ -299,30 +354,25 @@ export default async function handler(
 
           price: Number(price),
 
+          // Conservamos la imagen principal.
           imageUrl:
             imageUrl === undefined
               ? currentProduct.imageUrl
               : imageUrl?.trim() || null,
 
-          // Nuevos campos de clasificación.
           gender,
           category,
-
-          // Conservamos el inventario calculado.
-          stock: totalStock,
         },
       });
 
+      // Conservamos la actualización de variantes.
       for (const item of normalizedVariants) {
         if (item.id !== undefined) {
-          // Actualizamos el stock de una variante existente.
           await tx.productVariant.update({
             where: { id: item.id },
             data: { stock: item.stock },
           });
         } else {
-          // Creamos una combinación nueva o actualizamos su stock
-          // si ya existe para este producto.
           await tx.productVariant.upsert({
             where: {
               productId_size_color: {
@@ -331,33 +381,93 @@ export default async function handler(
                 color: item.color,
               },
             },
+
             create: {
               productId,
               size: item.size,
               color: item.color,
               stock: item.stock,
             },
+
             update: {
               stock: item.stock,
             },
           });
         }
       }
-    });
 
-    // Devolvemos el producto actualizado con sus variantes.
-    const updatedProduct = await prisma.product.findUnique({
-      where: { id: productId },
-      include: {
-        variants: {
-          orderBy: [{ size: "asc" }, { color: "asc" }],
+      // Recalculamos el stock utilizando todas las
+      // variantes almacenadas, no solo las recibidas.
+      if (variants !== undefined) {
+        const inventory = await tx.productVariant.aggregate({
+          where: { productId },
+
+          _sum: {
+            stock: true,
+          },
+        });
+
+        await tx.product.update({
+          where: { id: productId },
+
+          data: {
+            stock: inventory._sum.stock ?? 0,
+          },
+        });
+      }
+
+      // ==========================================
+      // NUEVO: ACTUALIZAR GALERÍA DE IMÁGENES
+      // ==========================================
+
+      if (normalizedImages !== undefined) {
+        // Reemplazamos únicamente la galería de este producto.
+        // No eliminamos imágenes de otros productos.
+        await tx.productImage.deleteMany({
+          where: { productId },
+        });
+
+        // Guardamos la nueva galería.
+        if (normalizedImages.length > 0) {
+          await tx.productImage.createMany({
+            data: normalizedImages.map((image) => ({
+              productId,
+              imageUrl: image.imageUrl,
+              color: image.color,
+              position: image.position,
+            })),
+          });
+        }
+      }
+
+      // Devolvemos el producto completo.
+      return tx.product.findUniqueOrThrow({
+        where: { id: productId },
+
+        include: {
+          variants: {
+            orderBy: [
+              { size: "asc" },
+              { color: "asc" },
+            ],
+          },
+
+          images: {
+            orderBy: [
+              { position: "asc" },
+              { id: "asc" },
+            ],
+          },
         },
-      },
+      });
     });
 
     return res.status(200).json(updatedProduct);
   } catch (error) {
-    console.error("Error actualizando producto e inventario:", error);
+    console.error(
+      "Error actualizando producto e inventario:",
+      error
+    );
 
     return res.status(500).json({
       message: "No se pudieron guardar los cambios del producto.",
