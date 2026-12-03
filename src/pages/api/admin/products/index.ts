@@ -4,7 +4,7 @@ import { prisma } from "../../../../lib/prisma";
 import { verifyToken } from "../../../../middleware/auth";
 import { isAdmin } from "../../../../middleware/isAdmin";
 
-const VALID_GENDERS = ["HOMBRE", "MUJER", "UNISEX"];
+const VALID_GENDERS = ["HOMBRE", "MUJER","NIÑOS", "UNISEX"];
 
 const VALID_CATEGORIES = [
   "CAMISETAS",
