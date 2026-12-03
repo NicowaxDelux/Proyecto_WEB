@@ -342,8 +342,8 @@ export default function ProductsPage() {
 
   return (
     <AdminLayout>
-      <div className="space-y-6 p-4 md:p-6">
-        <div className="flex flex-wrap items-center justify-between gap-4">
+      <div className="min-w-0 space-y-6">
+        <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
           <div>
             <p className="text-sm uppercase tracking-widest text-gray-500">
               Administración de la tienda
@@ -357,13 +357,13 @@ export default function ProductsPage() {
           <button
             type="button"
             onClick={() => router.push("/adminPage/products/create")}
-            className="rounded-xl bg-black px-6 py-3 text-white transition hover:bg-gray-800"
+            className="w-full min-w-0 rounded-xl bg-black px-6 py-3 text-white sm:w-auto transition hover:bg-gray-800"
           >
             + Agregar producto
           </button>
         </div>
 
-        <div className="overflow-x-auto rounded-2xl border bg-white shadow-sm">
+        <div className="hidden overflow-x-auto rounded-2xl border bg-white shadow-sm xl:block">
           <table className="w-full min-w-[650px]">
             <thead className="bg-gray-100">
               <tr>
@@ -444,17 +444,74 @@ export default function ProductsPage() {
           </table>
         </div>
 
+        {/* Listado móvil: reutiliza las mismas acciones y datos de la tabla. */}
+        <section className="space-y-3 xl:hidden" aria-label="Productos">
+          {loadingProducts ? (
+            <p className="rounded-xl border bg-white p-4 text-gray-500">
+              Cargando productos...
+            </p>
+          ) : products.length === 0 ? (
+            <p className="rounded-xl border bg-white p-4 text-gray-500">
+              No hay productos registrados.
+            </p>
+          ) : (
+            products.map((product) => (
+              <article key={product.id} className="min-w-0 rounded-2xl border bg-white p-3 sm:p-5">
+                <div className="flex items-start gap-3">
+                  <img
+                    src={product.imageUrl || "/placeholder.png"}
+                    alt={product.name}
+                    className="h-20 w-20 shrink-0 rounded-xl object-cover"
+                  />
+                  <div className="min-w-0 flex-1 [overflow-wrap:anywhere]">
+                    <h2 className="font-semibold">{product.name}</h2>
+                    <p className="mt-1 text-sm text-gray-500">
+                      {product.gender} · {product.category}
+                    </p>
+                    <p className="mt-1 font-semibold">
+                      {Number(product.price).toLocaleString("es-CO", {
+                        style: "currency",
+                        currency: "COP",
+                        maximumFractionDigits: 0,
+                      })}
+                    </p>
+                    <p className="mt-1 text-sm text-gray-600">
+                      {getVariantStock(product)} unidades · {(product.variants ?? []).length} combinaciones
+                    </p>
+                  </div>
+                </div>
+                <div className="mt-4 grid grid-cols-2 gap-2 border-t pt-3">
+                  <button
+                    type="button"
+                    onClick={() => startEditing(product)}
+                    className="min-h-[44px] rounded-lg border px-2 py-2 text-sm hover:bg-black hover:text-white"
+                  >
+                    Editar
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => void deleteProduct(product.id)}
+                    className="min-h-[44px] rounded-lg border border-red-300 px-2 py-2 text-sm text-red-600 hover:bg-red-50"
+                  >
+                    Eliminar
+                  </button>
+                </div>
+              </article>
+            ))
+          )}
+        </section>
+
         {editingProduct && (
           <section
             id="product-editor"
-            className="scroll-mt-6 space-y-6 rounded-2xl border bg-white p-5 shadow-sm md:p-7"
+            className="scroll-mt-6 space-y-6 rounded-2xl border bg-white p-3 shadow-sm sm:p-5 md:p-7"
           >
             <div className="flex items-center justify-between gap-4">
               <div>
                 <p className="text-xs uppercase tracking-widest text-gray-500">
                   Editando producto #{editingProduct.id}
                 </p>
-                <h2 className="mt-1 text-2xl font-semibold">
+                <h2 className="mt-1 text-xl font-semibold [overflow-wrap:anywhere] sm:text-2xl">
                   {editingProduct.name}
                 </h2>
               </div>
@@ -469,7 +526,7 @@ export default function ProductsPage() {
               </button>
             </div>
 
-            <div className="grid grid-cols-1 gap-5 md:grid-cols-2">
+            <div className="grid min-w-0 grid-cols-1 gap-5 xl:grid-cols-2">
               <div>
                 <label className="mb-2 block text-sm font-medium">
                   Nombre
@@ -478,7 +535,7 @@ export default function ProductsPage() {
                   type="text"
                   value={editName}
                   onChange={(event) => setEditName(event.target.value)}
-                  className="w-full rounded-xl border p-3"
+                  className="w-full min-w-0 rounded-xl border p-3"
                 />
               </div>
 
@@ -492,7 +549,7 @@ export default function ProductsPage() {
                   step="1"
                   value={editPrice}
                   onChange={(event) => setEditPrice(event.target.value)}
-                  className="w-full rounded-xl border p-3"
+                  className="w-full min-w-0 rounded-xl border p-3"
                 />
               </div>
 
@@ -504,7 +561,7 @@ export default function ProductsPage() {
                 <select
                   value={editGender}
                   onChange={(event) => setEditGender(event.target.value)}
-                  className="w-full rounded-xl border bg-white p-3"
+                  className="w-full min-w-0 rounded-xl border bg-white p-3"
                 >
                   <option value="HOMBRE">Hombre</option>
                   <option value="MUJER">Mujer</option>
@@ -521,7 +578,7 @@ export default function ProductsPage() {
                 <select
                   value={editCategory}
                   onChange={(event) => setEditCategory(event.target.value)}
-                  className="w-full rounded-xl border bg-white p-3"
+                  className="w-full min-w-0 rounded-xl border bg-white p-3"
                 >
                   <option value="CAMISETAS">Camisetas</option>
                   <option value="CAMISAS">Camisas</option>
@@ -532,7 +589,7 @@ export default function ProductsPage() {
                 </select>
               </div>
 
-              <div className="md:col-span-2">
+              <div className="xl:col-span-2">
                 <label className="mb-2 block text-sm font-medium">
                   Descripción
                 </label>
@@ -541,11 +598,11 @@ export default function ProductsPage() {
                   onChange={(event) =>
                     setEditDescription(event.target.value)
                   }
-                  className="min-h-[100px] w-full rounded-xl border p-3"
+                  className="min-h-[100px] w-full min-w-0 rounded-xl border p-3"
                 />
               </div>
 
-              <div className="md:col-span-2">
+              <div className="xl:col-span-2">
                 <label className="mb-2 block text-sm font-medium">
                   URL de imagen
                 </label>
@@ -553,7 +610,7 @@ export default function ProductsPage() {
                   type="text"
                   value={editImageUrl}
                   onChange={(event) => setEditImageUrl(event.target.value)}
-                  className="w-full rounded-xl border p-3"
+                  className="w-full min-w-0 rounded-xl border p-3"
                   placeholder="URL de Cloudinary"
                 />
 
@@ -583,13 +640,13 @@ export default function ProductsPage() {
                   {editVariants.map((variant, index) => (
                     <div
                       key={variant.id ?? `new-${index}`}
-                      className="grid grid-cols-1 items-end gap-3 rounded-xl border bg-gray-50 p-4 sm:grid-cols-[1fr_1fr_120px_auto]"
+                      className="grid grid-cols-1 items-end gap-3 rounded-xl border bg-gray-50 p-4 sm:grid-cols-2 2xl:grid-cols-[minmax(0,1fr)_minmax(0,1fr)_120px_auto]"
                     >
                       <div>
                         <label className="mb-1 block text-xs text-gray-500">
                           Talla
                         </label>
-                        <div className="rounded-lg border bg-white p-3">
+                        <div className="min-w-0 rounded-lg border bg-white p-3 [overflow-wrap:anywhere]">
                           {variant.size}
                         </div>
                       </div>
@@ -598,7 +655,7 @@ export default function ProductsPage() {
                         <label className="mb-1 block text-xs text-gray-500">
                           Color
                         </label>
-                        <div className="rounded-lg border bg-white p-3">
+                        <div className="min-w-0 rounded-lg border bg-white p-3 [overflow-wrap:anywhere]">
                           {variant.color}
                         </div>
                       </div>
@@ -619,7 +676,7 @@ export default function ProductsPage() {
                           onChange={(event) =>
                             updateVariantStock(index, event.target.value)
                           }
-                          className="w-full rounded-lg border bg-white p-3"
+                          className="w-full min-w-0 rounded-lg border bg-white p-3"
                         />
                       </div>
 
@@ -648,7 +705,7 @@ export default function ProductsPage() {
                   Por ejemplo: talla M, color Blanco, 5 unidades.
                 </p>
 
-                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 lg:grid-cols-4">
+                <div className="mt-4 grid grid-cols-1 gap-3 sm:grid-cols-2 2xl:grid-cols-4">
                   <div>
                     <label
                       htmlFor="new-size"
@@ -662,7 +719,7 @@ export default function ProductsPage() {
                       value={newSize}
                       onChange={(event) => setNewSize(event.target.value)}
                       placeholder={editGender === "NIÑOS" ? "Ej. 6, 8, 10" : "Ej. M"}
-                      className="w-full rounded-lg border bg-white p-3"
+                      className="w-full min-w-0 rounded-lg border bg-white p-3"
                     />
                   </div>
 
@@ -679,7 +736,7 @@ export default function ProductsPage() {
                       value={newColor}
                       onChange={(event) => setNewColor(event.target.value)}
                       placeholder="Ej. Blanco"
-                      className="w-full rounded-lg border bg-white p-3"
+                      className="w-full min-w-0 rounded-lg border bg-white p-3"
                     />
                   </div>
 
@@ -697,7 +754,7 @@ export default function ProductsPage() {
                       step="1"
                       value={newStock}
                       onChange={(event) => setNewStock(event.target.value)}
-                      className="w-full rounded-lg border bg-white p-3"
+                      className="w-full min-w-0 rounded-lg border bg-white p-3"
                     />
                   </div>
 
@@ -705,7 +762,7 @@ export default function ProductsPage() {
                     <button
                       type="button"
                       onClick={addVariant}
-                      className="w-full rounded-lg border border-black px-4 py-3 font-medium transition hover:bg-black hover:text-white"
+                      className="w-full min-w-0 rounded-lg border border-black px-4 py-3 font-medium transition hover:bg-black hover:text-white"
                     >
                       + Añadir variante
                     </button>
