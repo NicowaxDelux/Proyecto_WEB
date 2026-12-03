@@ -502,6 +502,8 @@ export default function ProductsPage() {
                 >
                   <option value="HOMBRE">Hombre</option>
                   <option value="MUJER">Mujer</option>
+                  {/* Público infantil: utiliza el mismo campo gender. */}
+                  <option value="NIÑOS">Niños</option>
                   <option value="UNISEX">Unisex</option>
                 </select>
               </div>
@@ -653,7 +655,7 @@ export default function ProductsPage() {
                       type="text"
                       value={newSize}
                       onChange={(event) => setNewSize(event.target.value)}
-                      placeholder="Ej. M"
+                      placeholder={editGender === "NIÑOS" ? "Ej. 6, 8, 10" : "Ej. M"}
                       className="w-full rounded-lg border bg-white p-3"
                     />
                   </div>
