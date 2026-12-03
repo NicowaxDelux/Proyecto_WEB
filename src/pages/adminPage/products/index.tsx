@@ -1,4 +1,4 @@
-
+import ProductImagesUpload, { filterGallery, type GalleryImage } from "../../../components/Admin/ProductImagesUpload";
 import AdminLayout from "../../../components/Admin/AdminLayout";
 import { useRouter } from "next/router";
 import { useEffect, useState } from "react";
@@ -21,6 +21,7 @@ type Product = {
   gender?: string | null;
   category?: string | null;
   variants?: ProductVariant[];
+  images?: GalleryImage[];
 };
 
 export default function ProductsPage() {
@@ -33,6 +34,8 @@ export default function ProductsPage() {
   const [editDescription, setEditDescription] = useState("");
   const [editPrice, setEditPrice] = useState("");
   const [editImageUrl, setEditImageUrl] = useState("");
+  // Galería del producto que estamos editando.
+  const [editImages, setEditImages] = useState<GalleryImage[]>([]);
 
   // Nuevos campos de clasificación.
   const [editGender, setEditGender] = useState("UNISEX");
@@ -105,6 +108,7 @@ export default function ProductsPage() {
     setEditDescription(product.description ?? "");
     setEditPrice(String(product.price ?? ""));
     setEditImageUrl(product.imageUrl ?? "");
+    setEditImages((product.images ?? []).map(({ imageUrl, color }) => ({ imageUrl, color })));
 
     // Si el producto antiguo no tiene clasificación, asigna valores válidos.
     setEditGender(product.gender || "UNISEX");
@@ -137,6 +141,7 @@ export default function ProductsPage() {
     setEditDescription("");
     setEditPrice("");
     setEditImageUrl("");
+    setEditImages([]);
     setEditGender("UNISEX");
     setEditCategory("OTRA");
     setEditVariants([]);
@@ -205,9 +210,9 @@ export default function ProductsPage() {
       return;
     }
 
-    setEditVariants((current) =>
-      current.filter((_, currentIndex) => currentIndex !== index)
-    );
+    const remaining = editVariants.filter((_, currentIndex) => currentIndex !== index);
+    setEditVariants(remaining);
+    setEditImages(current => filterGallery(current, remaining.map(v => v.color)));
   };
 
   const saveProduct = async () => {
@@ -267,6 +272,7 @@ export default function ProductsPage() {
 
             // Incluye las variantes existentes y las nuevas.
             variants: editVariants,
+            images: filterGallery(editImages, editVariants.map(v => v.color)),
           }),
         }
       );
@@ -718,6 +724,9 @@ export default function ProductsPage() {
                 unidades
               </p>
             </div>
+
+            {/* Galería: los colores se derivan de todas las variantes. */}
+            <ProductImagesUpload key={editingProduct.id} colors={editVariants.map(v => v.color)} images={editImages} onChange={setEditImages} disabled={savingProduct} />
 
             <div className="flex flex-col gap-3 sm:flex-row">
               <button
