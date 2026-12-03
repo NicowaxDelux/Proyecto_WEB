@@ -58,6 +58,7 @@ export default function SettingsPage() {
 
     const [loading, setLoading] = useState(true);
     const [saving, setSaving] = useState(false);
+    const [loadError, setLoadError] = useState(false);
 
     // ==========================================
     // ACTUALIZAR CAMPOS DEL FORMULARIO
@@ -86,8 +87,7 @@ export default function SettingsPage() {
                 const token = localStorage.getItem("token");
 
                 if (!token) {
-                    toast.error("Debes iniciar sesión como administrador");
-                    return;
+                    throw new Error("Debes iniciar sesión como administrador");
                 }
 
                 const res = await fetch("/api/admin/settings", {
@@ -132,6 +132,7 @@ export default function SettingsPage() {
                     error
                 );
 
+                setLoadError(true);
                 toast.error("No se pudo cargar la configuración");
 
             } finally {
@@ -154,6 +155,9 @@ export default function SettingsPage() {
     ) => {
 
         event.preventDefault();
+
+        // Nunca guardar valores iniciales si falló la consulta.
+        if (loading || loadError || saving) return;
 
         if (!settings.storeName.trim()) {
             toast.error("El nombre de la tienda es obligatorio");
@@ -219,23 +223,21 @@ export default function SettingsPage() {
     // ==========================================
 
     const inputClass =
-        "w-full rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-black";
+        "w-full min-w-0 rounded-lg border border-gray-300 px-3 py-3 sm:px-4 outline-none transition focus:border-black";
 
     const textareaClass =
-        "w-full resize-y rounded-lg border border-gray-300 px-4 py-3 outline-none transition focus:border-black";
+        "w-full min-w-0 resize-y rounded-lg border border-gray-300 px-3 py-3 sm:px-4 outline-none transition focus:border-black";
 
-    const fileClass =
-        "w-full rounded-lg border border-gray-300 p-2 text-sm disabled:cursor-not-allowed disabled:bg-gray-100";
 
     return (
         <AdminLayout>
 
-            <div className="mx-auto max-w-6xl space-y-8">
+            <div className="mx-auto w-full min-w-0 max-w-6xl space-y-5 sm:space-y-8">
 
                 {/* ENCABEZADO */}
 
                 <div>
-                    <h1 className="text-3xl font-semibold text-gray-900">
+                    <h1 className="text-2xl font-semibold sm:text-3xl text-gray-900">
                         Configuración
                     </h1>
 
@@ -247,24 +249,34 @@ export default function SettingsPage() {
 
                 {loading ? (
 
-                    <div className="rounded-2xl border border-gray-200 bg-white p-8 text-center text-gray-500">
+                    <div className="rounded-2xl border border-gray-200 bg-white p-4 text-center sm:p-8 text-gray-500">
                         Cargando configuración...
+                    </div>
+
+                ) : loadError ? (
+
+                    <div role="alert" className="rounded-2xl border bg-white p-4">
+                        <p>No se pudo cargar la configuración. No se han guardado cambios.</p>
+                        <button type="button" onClick={() => window.location.reload()}
+                            className="mt-4 min-h-[44px] w-full rounded-lg border px-4 py-2 sm:w-auto">
+                            Reintentar
+                        </button>
                     </div>
 
                 ) : (
 
                     <form
                         onSubmit={handleSave}
-                        className="space-y-8"
+                        className="min-w-0 space-y-5 sm:space-y-8"
                     >
 
                         {/* ==========================================
                             1. IDENTIDAD DE LA TIENDA
                         ========================================== */}
 
-                        <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+                        <section className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:p-6">
 
-                            <div className="mb-6 border-b pb-5">
+                            <div className="mb-4 border-b pb-4 sm:mb-6 sm:pb-5">
 
                                 <h2 className="text-xl font-semibold text-gray-900">
                                     Identidad de la tienda
@@ -276,11 +288,11 @@ export default function SettingsPage() {
 
                             </div>
 
-                            <div className="grid gap-6 md:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2">
 
                                 {/* NOMBRE */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Nombre de la tienda
                                     </label>
@@ -301,7 +313,7 @@ export default function SettingsPage() {
 
                                 {/* LOGO */}
 
-                                <div>
+                                <div className="min-w-0">
                                     {/* LOGO DE LA TIENDA */}
                                     <SettingsImageUpload
                                         label="Logo de la tienda"
@@ -318,7 +330,7 @@ export default function SettingsPage() {
 
                                 {/* FAVICON */}
 
-                                <div>
+                                <div className="min-w-0">
                                      {/* FAVICON */}
                                     <SettingsImageUpload
                                         label="Favicon"
@@ -331,7 +343,7 @@ export default function SettingsPage() {
 
                                 {/* PORTADA */}
 
-                                <div>
+                                <div className="min-w-0">
                                     {/* IMAGEN PRINCIPAL DE PORTADA */}
                                     <SettingsImageUpload
                                         label="Imagen principal de portada"
@@ -349,9 +361,9 @@ export default function SettingsPage() {
                             2. INFORMACIÓN DE CONTACTO
                         ========================================== */}
 
-                        <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+                        <section className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:p-6">
 
-                            <div className="mb-6 border-b pb-5">
+                            <div className="mb-4 border-b pb-4 sm:mb-6 sm:pb-5">
 
                                 <h2 className="text-xl font-semibold text-gray-900">
                                     Información de contacto
@@ -364,11 +376,11 @@ export default function SettingsPage() {
 
                             </div>
 
-                            <div className="grid gap-6 md:grid-cols-2">
+                            <div className="grid grid-cols-1 gap-4 sm:gap-6 xl:grid-cols-2">
 
                                 {/* CORREO */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Correo de atención al cliente
                                     </label>
@@ -389,7 +401,7 @@ export default function SettingsPage() {
 
                                 {/* WHATSAPP */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         WhatsApp para pedidos
                                     </label>
@@ -410,7 +422,7 @@ export default function SettingsPage() {
 
                                 {/* INSTAGRAM */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Instagram
                                     </label>
@@ -431,7 +443,7 @@ export default function SettingsPage() {
 
                                 {/* FACEBOOK */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Facebook
                                     </label>
@@ -452,7 +464,7 @@ export default function SettingsPage() {
 
                                 {/* UBICACIÓN FUTURA */}
 
-                                <div className="md:col-span-2">
+                                <div className="xl:col-span-2">
 
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Ciudad o ubicación
@@ -478,9 +490,9 @@ export default function SettingsPage() {
                             3. INFORMACIÓN COMERCIAL
                         ========================================== */}
 
-                        <section className="rounded-2xl border border-gray-200 bg-white p-6 shadow-sm">
+                        <section className="rounded-2xl border border-gray-200 bg-white p-3 shadow-sm sm:p-6">
 
-                            <div className="mb-6 border-b pb-5">
+                            <div className="mb-4 border-b pb-4 sm:mb-6 sm:pb-5">
 
                                 <h2 className="text-xl font-semibold text-gray-900">
                                     Información comercial
@@ -497,7 +509,7 @@ export default function SettingsPage() {
 
                                 {/* DESCRIPCIÓN */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Descripción de la tienda
                                     </label>
@@ -518,7 +530,7 @@ export default function SettingsPage() {
 
                                 {/* INFORMACIÓN DE ENVÍOS */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Información de envíos
                                     </label>
@@ -539,7 +551,7 @@ export default function SettingsPage() {
 
                                 {/* CAMBIOS Y DEVOLUCIONES */}
 
-                                <div>
+                                <div className="min-w-0">
                                     <label className="mb-2 block text-sm font-medium text-gray-700">
                                         Políticas de cambios y devoluciones
                                     </label>
@@ -565,7 +577,7 @@ export default function SettingsPage() {
                             GUARDAR CAMBIOS
                         ========================================== */}
 
-                        <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-5 sm:flex-row sm:items-center sm:justify-between">
+                        <div className="flex flex-col gap-4 rounded-xl border border-gray-200 bg-white p-3 sm:p-5 sm:flex-row sm:items-center sm:justify-between">
 
                             <p className="text-sm text-gray-500">
                                 Guarda los cambios para actualizar la información
@@ -575,7 +587,7 @@ export default function SettingsPage() {
                             <button
                                 type="submit"
                                 disabled={saving}
-                                className="rounded-lg bg-gray-900 px-6 py-3 font-medium text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
+                                className="min-h-[44px] w-full shrink-0 rounded-lg bg-gray-900 px-6 py-3 sm:w-auto font-medium text-white transition hover:bg-black disabled:cursor-not-allowed disabled:opacity-50"
                             >
                                 {saving
                                     ? "Guardando..."
