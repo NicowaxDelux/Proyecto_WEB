@@ -1,3 +1,4 @@
+import ProductImagesUpload, { filterGallery, type GalleryImage } from "../../../components/Admin/ProductImagesUpload";
 import { useState } from "react";
 import type { FormEvent } from "react";
 import { useRouter } from "next/router";
@@ -15,6 +16,8 @@ export default function CreateProduct() {
   const [description, setDescription] = useState("");
   const [price, setPrice] = useState("");
   const [imageUrl, setImageUrl] = useState("");
+  // Galería adicional, independiente de la portada.
+  const [images, setImages] = useState<GalleryImage[]>([]);
 
   // Clasificación del producto.
   const [gender, setGender] = useState("UNISEX");
@@ -142,6 +145,7 @@ export default function CreateProduct() {
           // Variantes del producto.
           sizes,
           colors,
+          images: filterGallery(images, colors),
         }),
       });
 
@@ -434,7 +438,10 @@ export default function CreateProduct() {
                 <button
                   type="button"
                   aria-label={`Eliminar color ${color}`}
-                  onClick={() => removeOption(color, colors, setColors)}
+                  onClick={() => {
+                    removeOption(color, colors, setColors);
+                    setImages(current => filterGallery(current, colors.filter(c => c !== color)));
+                  }}
                   className="text-gray-500 hover:text-red-600"
                 >
                   ×
@@ -513,6 +520,9 @@ export default function CreateProduct() {
             )}
           </CldUploadWidget>
         </div>
+
+        {/* Galería adicional por color. */}
+        <ProductImagesUpload colors={colors} images={images} onChange={setImages} disabled={loading} />
 
         {/* CREAR PRODUCTO */}
         <button
