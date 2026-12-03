@@ -5,6 +5,7 @@ import ProductCard from "../components/ProductCard";
 import toast from "react-hot-toast";
 import { useCart } from "../context/CartContext";
 import Footer from "../components/Footer";
+import { FiSearch, FiRefreshCcw } from "react-icons/fi";
 
 type ProductVariant = {
   id: number;
@@ -24,10 +25,19 @@ type Product = {
   variants: ProductVariant[];
 };
 
+// Opciones visibles de público. Los valores coinciden con las APIs.
+const AUDIENCES = [
+  { value: "TODOS", label: "Todos" },
+  { value: "HOMBRE", label: "Hombre" },
+  { value: "MUJER", label: "Mujer" },
+  { value: "NIÑOS", label: "Niños" },
+  { value: "UNISEX", label: "Unisex" },
+];
+
 export default function Home() {
   const [products, setProducts] = useState<Product[]>([]);
 
-  // Estados de los filtros.
+  // Estados de los filtros: conservamos la lógica original.
   const [search, setSearch] = useState("");
   const [selectedGender, setSelectedGender] = useState("TODOS");
   const [selectedCategory, setSelectedCategory] = useState("TODAS");
@@ -119,7 +129,7 @@ export default function Home() {
     setSelectedCategory("TODAS");
   };
 
-  // Agrega un producto al carrito.
+  // Agrega un producto al carrito: sin cambios en la lógica de compra.
   const addToCart = async (
     productId: number,
     variantId: number
@@ -174,85 +184,75 @@ export default function Home() {
       <Navbar />
       <Hero />
 
-      <section id="productos" className="px-4 py-10 md:px-12 md:py-16">
-        {/* Encabezado */}
-        <div className="mb-8">
-          <p className="text-sm uppercase tracking-[0.25em] text-gray-500">
+      {/* CATÁLOGO: los cambios visuales se limitan a esta sección. */}
+      <section id="productos" className="bg-[#F8F6F2] px-4 py-10 md:px-12 md:py-16">
+        {/* Encabezado editorial con las fuentes disponibles en Tailwind. */}
+        <div className="mb-8 text-center md:mb-10">
+          <p className="text-xs font-medium uppercase tracking-[0.25em] text-[#6B645C] sm:text-sm">
             Nuestra colección
           </p>
-
-          <h2 className="mt-2 text-3xl font-bold md:text-4xl">
+          <h2 className="mt-3 font-serif text-3xl font-normal text-[#111111] sm:text-4xl md:text-5xl">
             Encuentra tu estilo
           </h2>
-
-          <p className="mt-2 text-gray-500">
-            Explora nuestra colección y encuentra las prendas que buscas.
+          <p className="mx-auto mt-3 max-w-xl text-sm leading-relaxed text-[#414141] md:text-base">
+            Diferentes estilos. Diferentes generaciones. Una misma esencia.
           </p>
+          <div aria-hidden="true" className="mx-auto mt-5 h-px w-10 bg-[#8A8278]" />
         </div>
 
-        {/* Buscador y filtros */}
-        <div className="mb-8 space-y-5 rounded-2xl border border-gray-200 bg-white p-4 shadow-sm md:p-6">
-          {/* Buscador */}
-          <div>
-            <label
-              htmlFor="product-search"
-              className="mb-2 block text-sm font-medium text-gray-700"
-            >
-              Buscar productos
-            </label>
-
-            <div className="relative">
-              <input
-                id="product-search"
-                type="search"
-                value={search}
-                onChange={(event) => setSearch(event.target.value)}
-                placeholder="Busca una camisa, pantalón, camiseta..."
-                className="w-full rounded-xl border border-gray-300 bg-gray-50 px-4 py-3 outline-none transition focus:border-black focus:bg-white"
-              />
+        {/* Buscador y filtros: mismo estado, nueva presentación. */}
+        <div className="mb-8 space-y-5 rounded-2xl border border-[#E8E1D6] bg-white p-4 shadow-sm md:p-6">
+          {/* Público: botones accesibles que incluyen ropa infantil. */}
+          <div role="group" aria-labelledby="audience-label">
+            <p id="audience-label" className="mb-3 text-sm font-medium text-[#414141]">
+              Público
+            </p>
+            <div className="flex flex-wrap gap-2 sm:gap-3">
+              {AUDIENCES.map(({ value, label }) => (
+                <button
+                  key={value}
+                  type="button"
+                  aria-pressed={selectedGender === value}
+                  onClick={() => setSelectedGender(value)}
+                  className={`min-h-[44px] rounded-lg border px-4 py-2 text-sm font-medium transition-colors focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2 focus-visible:outline-[#414141] sm:px-6 ${
+                    selectedGender === value
+                      ? "border-[#111111] bg-[#111111] text-white"
+                      : "border-[#E8E1D6] bg-white text-[#414141] hover:border-[#8A8278] hover:bg-[#F8F6F2]"
+                  }`}
+                >
+                  {label}
+                </button>
+              ))}
             </div>
           </div>
 
-          {/* Selectores */}
-          <div className="grid grid-cols-1 gap-4 sm:grid-cols-2">
+          {/* Buscador y categoría: una columna en móvil, dos en escritorio. */}
+          <div className="grid grid-cols-1 gap-4 border-t border-[#E8E1D6] pt-5 sm:grid-cols-2">
             <div>
-              <label
-                htmlFor="gender-filter"
-                className="mb-2 block text-sm font-medium text-gray-700"
-              >
-                Público
+              <label htmlFor="product-search" className="mb-2 block text-sm font-medium text-[#414141]">
+                Buscar productos
               </label>
-
-              <select
-                id="gender-filter"
-                value={selectedGender}
-                onChange={(event) =>
-                  setSelectedGender(event.target.value)
-                }
-                className="w-full rounded-xl border border-gray-300 bg-white p-3 outline-none focus:border-black"
-              >
-                <option value="TODOS">Todos</option>
-                <option value="HOMBRE">Hombre</option>
-                <option value="MUJER">Mujer</option>
-                <option value="UNISEX">Unisex</option>
-              </select>
+              <div className="relative">
+                <FiSearch aria-hidden="true" className="pointer-events-none absolute left-4 top-1/2 -translate-y-1/2 text-[#8A8278]" size={19} />
+                <input
+                  id="product-search"
+                  type="search"
+                  value={search}
+                  onChange={(event) => setSearch(event.target.value)}
+                  placeholder="¿Qué estás buscando?"
+                  className="min-h-[48px] w-full rounded-xl border border-[#E8E1D6] bg-white py-3 pl-12 pr-4 text-sm outline-none focus:border-[#111111] focus:ring-1 focus:ring-[#111111]"
+                />
+              </div>
             </div>
-
             <div>
-              <label
-                htmlFor="category-filter"
-                className="mb-2 block text-sm font-medium text-gray-700"
-              >
+              <label htmlFor="category-filter" className="mb-2 block text-sm font-medium text-[#414141]">
                 Categoría
               </label>
-
               <select
                 id="category-filter"
                 value={selectedCategory}
-                onChange={(event) =>
-                  setSelectedCategory(event.target.value)
-                }
-                className="w-full rounded-xl border border-gray-300 bg-white p-3 outline-none focus:border-black"
+                onChange={(event) => setSelectedCategory(event.target.value)}
+                className="min-h-[48px] w-full rounded-xl border border-[#E8E1D6] bg-white p-3 text-sm outline-none focus:border-[#111111] focus:ring-1 focus:ring-[#111111]"
               >
                 <option value="TODAS">Todas las categorías</option>
                 <option value="CAMISETAS">Camisetas</option>
@@ -265,36 +265,35 @@ export default function Home() {
             </div>
           </div>
 
-          {/* Resultados y limpiar */}
-          <div className="flex flex-wrap items-center justify-between gap-3 border-t pt-4">
-            <p className="text-sm text-gray-500">
+          {/* Resultados y limpiar: conservamos el contador original. */}
+          <div className="flex flex-wrap items-center justify-between gap-3 border-t border-[#E8E1D6] pt-4">
+            <p aria-live="polite" className="text-sm text-[#414141]">
               {filteredProducts.length}{" "}
               {filteredProducts.length === 1
                 ? "producto encontrado"
                 : "productos encontrados"}
             </p>
-
             <button
               type="button"
               onClick={clearFilters}
-              className="rounded-lg border border-gray-300 px-4 py-2 text-sm font-medium transition hover:border-black hover:bg-black hover:text-white"
+              className="inline-flex min-h-[44px] items-center gap-2 rounded-lg border border-[#E8E1D6] px-4 py-2 text-sm font-medium text-[#414141] transition-colors hover:border-[#111111] hover:bg-[#111111] hover:text-white focus-visible:outline focus-visible:outline-2 focus-visible:outline-offset-2"
             >
+              <FiRefreshCcw aria-hidden="true" size={15} />
               Limpiar filtros
             </button>
           </div>
         </div>
 
-        {/* Productos filtrados */}
+        {/* Productos filtrados: mantenemos ProductCard y sus propiedades. */}
         {filteredProducts.length === 0 ? (
-          <div className="rounded-2xl border border-dashed border-gray-300 px-5 py-12 text-center">
+          <div className="rounded-2xl border border-dashed border-[#8A8278] bg-white px-5 py-12 text-center">
+            <FiSearch aria-hidden="true" size={28} className="mx-auto mb-4 text-[#8A8278]" />
             <h3 className="text-xl font-semibold">
               No encontramos productos
             </h3>
-
-            <p className="mt-2 text-gray-500">
+            <p className="mt-2 text-[#414141]">
               Prueba con otra búsqueda o modifica los filtros.
             </p>
-
             <button
               type="button"
               onClick={clearFilters}
@@ -316,9 +315,8 @@ export default function Home() {
         )}
       </section>
 
-        {/* FOOTER DINÁMICO */}
-        <Footer />
-
+      {/* FOOTER DINÁMICO: sin modificaciones. */}
+      <Footer />
     </div>
   );
 }
